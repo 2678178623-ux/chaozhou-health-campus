@@ -2,6 +2,10 @@
 
 项目已添加 GitHub Actions 工作流。工作流会在 `main` 分支有更新时运行测试、构建网站并发布到 GitHub Pages，也可在 Actions 页面手动启动。
 
+## 当前项目状态
+
+当前仓库 `2678178623-ux/chaozhou-health-campus` 已启用 GitHub Actions 发布来源，站点已上线：<https://2678178623-ux.github.io/chaozhou-health-campus/>。最近一次工作流的测试、构建与部署均成功。下面的准备步骤适用于将源码发布到新的仓库或另一个账号。
+
 ## 发布前准备
 
 1. 登录 GitHub，创建一个新仓库。建议使用简短英文名，例如 `chaozhou-health-campus`。

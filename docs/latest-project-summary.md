@@ -33,9 +33,14 @@ WorkBuddy 玩法迁移已纳入当前主源码。卡丁车竞速相关实现位�
 - 构建仍有既存的分块体积提示，以及 `mascot-assets.ts` 同时被静态和动态导入的提示。这些提示未阻断构建。
 - GitHub 仓库无需包含约 2.1 GB 的原始参考材料。若参考素材未随源码提供，两个只检查原始素材哈希的测试会自动跳过，其余项目测试照常运行。
 
-## GitHub Pages 准备
+## GitHub Pages 发布状态
 
-已加入 `.github/workflows/deploy-pages.yml` 与 `docs/github-pages-deploy.md`。Vite 会按 GitHub 仓库名生成正确的资源前缀，图片和音频路径也已适配项目仓库子路径。发布前仍需创建 GitHub 仓库、推送到 `main`，并在仓库 Pages 设置中选择 GitHub Actions。
+项目已发布到公开仓库 `2678178623-ux/chaozhou-health-campus` 的 `main` 分支。
+
+- 在线体验：<https://2678178623-ux.github.io/chaozhou-health-campus/>
+- 自动发布：`.github/workflows/deploy-pages.yml` 已配置 GitHub Actions，测试、构建与部署全部通过。
+- 线上核对：首页、`?walk=library`、`?walk=gym` 与 `dorm-027.html` 均已确认可访问。
+- Vite 已按项目仓库子路径生成资源前缀，图片、音频、模型和独立宿舍页面都可由站点加载。
 
 单独的源码整理包使用 `docs/source-package-readme.md` 作为入口说明，不包含已生成的 `dist` 或旧 WorkBuddy 快照。包内的 `开始上传到GitHub.cmd` 可双击运行，按提示推送到新建的空仓库。
 
