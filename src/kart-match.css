@@ -1,0 +1,475 @@
+/* 3D 卡丁车 · 环场计时赛（潮州校园田径场上的 HUD 层） */
+.wk-km {
+  position: fixed;
+  inset: 0;
+  z-index: 3500;
+  pointer-events: none;
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: #eaf7ff;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wk-km[hidden] { display: none; }
+.wk-km button { pointer-events: auto; font-family: inherit; }
+
+.wk-km-board {
+  position: absolute;
+  left: clamp(10px, 2vw, 24px);
+  top: clamp(10px, 2vh, 22px);
+  padding: 10px 16px 9px;
+  border-radius: 14px;
+  background: rgba(8, 21, 35, .84);
+  border: 1px solid rgba(205, 232, 255, .22);
+  box-shadow: 0 10px 30px rgba(2, 10, 20, .35);
+  backdrop-filter: blur(4px);
+}
+.wk-km-stats {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+}
+.wk-km-stats span { font-size: 12px; color: #a9c6d8; letter-spacing: .04em; }
+.wk-km-stats b {
+  font-family: "Bahnschrift SemiCondensed", "Bahnschrift", "DIN Alternate", Consolas, monospace;
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffd45c;
+  line-height: 1;
+  padding: 0 2px;
+  font-variant-numeric: tabular-nums;
+}
+.wk-km-stats i { width: 1px; height: 14px; background: rgba(205, 232, 255, .28); margin: 0 4px; align-self: center; }
+.wk-km-board small {
+  display: block;
+  margin-top: 5px;
+  color: #a9c6d8;
+  font-size: 12px;
+  letter-spacing: .02em;
+}
+
+.wk-km-tip {
+  position: absolute;
+  left: 50%;
+  top: clamp(10px, 2vh, 22px);
+  transform: translateX(-50%);
+  max-width: min(520px, 42vw);
+  padding: 9px 20px;
+  border-radius: 14px;
+  background: rgba(8, 21, 35, .84);
+  border: 1px solid rgba(255, 212, 92, .35);
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(2, 10, 20, .35);
+  transition: border-color .15s ease;
+}
+.wk-km-tip strong { display: block; font-size: 15px; color: #ffe7a6; letter-spacing: .03em; }
+.wk-km-tip span { display: block; margin-top: 2px; font-size: 12px; color: #cfe3f0; }
+.wk-km-tip.perfect { border-color: #8decce; box-shadow: 0 0 0 2px rgba(141, 236, 206, .28), 0 10px 30px rgba(2, 10, 20, .35); }
+.wk-km-tip.perfect strong { color: #8decce; }
+.wk-km-tip.good strong { color: #ffe07e; }
+.wk-km-tip.warn strong { color: #ffb38a; }
+
+.wk-km-host {
+  position: absolute;
+  right: clamp(10px, 2vw, 24px);
+  top: clamp(10px, 2vh, 22px);
+  display: flex;
+  gap: 8px;
+}
+.wk-km-host button {
+  padding: 8px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(205, 232, 255, .28);
+  background: rgba(8, 21, 35, .82);
+  color: #eaf7ff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+.wk-km-host button:hover { background: rgba(24, 58, 86, .95); }
+.wk-km-host button.wk-km-primary {
+  border-color: rgba(255, 212, 92, .55);
+  background: linear-gradient(180deg, #ffe07e, #ffcb3f);
+  color: #1b2532;
+}
+
+.wk-km-light {
+  position: absolute;
+  left: 50%;
+  top: 19%;
+  transform: translateX(-50%);
+  width: 46px;
+  height: 122px;
+  padding: 7px 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #25303b, #11171e);
+  border: 2px solid #8a9bad;
+  box-shadow: 0 0 0 4px rgba(8, 21, 35, .65), 0 10px 30px rgba(0, 0, 0, .55), inset 0 0 0 2px rgba(255, 255, 255, .06);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+}
+.wk-km-light[hidden] { display: none; }
+.wk-km-light i {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #262c33;
+  border: 2px solid rgba(0, 0, 0, .45);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .6);
+}
+.wk-km-light[data-light="red"] i:nth-child(1) { background: #ff3b30; box-shadow: 0 0 18px 4px rgba(255, 59, 48, .75), inset 0 0 6px #fff; }
+.wk-km-light[data-light="yellow"] i:nth-child(2) { background: #ffc93c; box-shadow: 0 0 18px 4px rgba(255, 201, 60, .75), inset 0 0 6px #fff; }
+.wk-km-light[data-light="green"] i:nth-child(3) { background: #35e07a; box-shadow: 0 0 18px 4px rgba(53, 224, 122, .75), inset 0 0 6px #fff; }
+
+.wk-km-light {
+  position: absolute;
+  left: 50%;
+  top: 19%;
+  transform: translateX(-50%);
+  width: 46px;
+  height: 122px;
+  padding: 7px 8px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #25303b, #11171e);
+  border: 2px solid #8a9bad;
+  box-shadow: 0 0 0 4px rgba(8, 21, 35, .65), 0 10px 30px rgba(0, 0, 0, .55), inset 0 0 0 2px rgba(255, 255, 255, .06);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+}
+.wk-km-light[hidden] { display: none; }
+.wk-km-light i {
+  display: block;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #262c33;
+  border: 2px solid rgba(0, 0, 0, .45);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .6);
+}
+.wk-km-light[data-light="red"] i:nth-child(1) { background: #ff3b30; box-shadow: 0 0 18px 4px rgba(255, 59, 48, .75), inset 0 0 6px #fff; }
+.wk-km-light[data-light="yellow"] i:nth-child(2) { background: #ffc93c; box-shadow: 0 0 18px 4px rgba(255, 201, 60, .75), inset 0 0 6px #fff; }
+.wk-km-light[data-light="green"] i:nth-child(3) { background: #35e07a; box-shadow: 0 0 18px 4px rgba(53, 224, 122, .75), inset 0 0 6px #fff; }
+
+.wk-km-clock {
+  position: absolute;
+  left: 50%;
+  top: 34%;
+  transform: translate(-50%, -50%);
+  font-family: "Bahnschrift SemiCondensed", "Bahnschrift", Consolas, monospace;
+  font-size: clamp(78px, 14vw, 150px);
+  font-weight: 900;
+  color: #ffd45c;
+  text-shadow: 0 8px 30px rgba(0, 0, 0, .55), 0 0 0 3px rgba(8, 21, 35, .5);
+  letter-spacing: 2px;
+}
+.wk-km-clock[hidden] { display: none; }
+
+.wk-km-speed {
+  position: absolute;
+  right: clamp(12px, 2.4vw, 28px);
+  bottom: clamp(150px, 24vh, 190px);
+  min-width: 150px;
+  padding: 10px 14px 10px;
+  border-radius: 16px;
+  background: rgba(8, 21, 35, .84);
+  border: 1px solid rgba(205, 232, 255, .22);
+  text-align: right;
+  box-shadow: 0 10px 30px rgba(2, 10, 20, .35);
+  backdrop-filter: blur(4px);
+}
+.wk-km-speed > div:first-child { display: flex; align-items: baseline; justify-content: flex-end; gap: 5px; }
+.wk-km-speed b {
+  font-family: "Bahnschrift SemiCondensed", "Bahnschrift", Consolas, monospace;
+  font-size: 36px;
+  font-weight: 900;
+  color: #fff;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+.wk-km-speed small { font-size: 11px; color: #a9c6d8; font-weight: 700; }
+.wk-km-nitro { display: flex; align-items: center; gap: 7px; margin-top: 8px; }
+.wk-km-nitro span { font-size: 11px; color: #a9c6d8; font-weight: 700; white-space: nowrap; }
+.wk-km-nitro > i {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(120, 146, 170, .35);
+  overflow: hidden;
+  display: block;
+}
+.wk-km-nitro > i > b {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #5fd6f2, #9fe9ff);
+  transition: width .1s linear;
+}
+
+.wk-km-pad {
+  position: absolute;
+  left: clamp(12px, 2.4vw, 30px);
+  bottom: clamp(14px, 3vh, 30px);
+  display: flex;
+  gap: 10px;
+}
+.wk-km-pad button {
+  width: 74px;
+  height: 74px;
+  border-radius: 20px;
+  border: 1px solid rgba(205, 232, 255, .28);
+  background: rgba(8, 21, 35, .8);
+  color: #eaf7ff;
+  font-size: 24px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: none;
+}
+.wk-km-pad button small { display: block; font-size: 10px; color: #a9c6d8; font-weight: 700; margin-top: 2px; }
+.wk-km-pad button.on { background: rgba(255, 212, 92, .32); border-color: #ffd45c; }
+
+.wk-km-pedals {
+  position: absolute;
+  right: clamp(12px, 2.4vw, 28px);
+  bottom: clamp(14px, 3vh, 30px);
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+.wk-km-pedals button {
+  width: 68px;
+  height: 74px;
+  border-radius: 18px;
+  border: 1px solid rgba(205, 232, 255, .28);
+  background: rgba(8, 21, 35, .84);
+  color: #eaf7ff;
+  font-size: 14px;
+  font-weight: 800;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  cursor: pointer;
+  touch-action: none;
+}
+.wk-km-pedals button small { font-size: 10px; color: #a9c6d8; font-weight: 700; }
+.wk-km-pedals button.on { transform: translateY(2px); border-color: #ffd45c; }
+.wk-km-pedals button.gas {
+  height: 92px;
+  background: linear-gradient(180deg, #ffe07e, #ffcb3f);
+  border-color: #fff2c0;
+  color: #1b2532;
+}
+.wk-km-pedals button.gas small { color: rgba(27, 37, 50, .7); }
+.wk-km-pedals button.gas.on { background: linear-gradient(180deg, #fff0a8, #ffb92e); }
+.wk-km-pedals button.nitro {
+  border-color: rgba(127, 227, 255, .5);
+  color: #9fe9ff;
+  background: rgba(12, 42, 62, .86);
+}
+.wk-km-pedals button.nitro.on { background: rgba(127, 227, 255, .28); border-color: #9fe9ff; }
+
+.wk-km-item {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(14px, 3vh, 30px);
+  transform: translateX(-50%);
+}
+.wk-km-item button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--item-color, #8fb4cc);
+  background: rgba(8, 21, 35, .92);
+  color: #eaf7ff;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(2, 10, 20, .4);
+  backdrop-filter: blur(4px);
+}
+.wk-km-item button b {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--item-color, #8fb4cc);
+  color: #0c1a29;
+  font-size: 16px;
+  font-weight: 900;
+}
+.wk-km-item button span {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--item-color, #8fb4cc);
+  white-space: nowrap;
+}
+.wk-km-item button small { font-size: 11px; color: #a9c6d8; white-space: nowrap; }
+.wk-km-item.empty button { opacity: .78; border-color: rgba(205, 232, 255, .25); }
+.wk-km-item.empty button b { background: rgba(205, 232, 255, .18); color: #cfe3f0; }
+.wk-km-item.empty button span { color: #a9c6d8; font-weight: 700; }
+
+.wk-km-pit {
+  position: absolute;
+  left: 50%;
+  top: clamp(62px, 9vh, 88px);
+  transform: translateX(-50%);
+  width: 220px;
+  padding: 6px 12px;
+  border-radius: 12px;
+  background: rgba(8, 21, 35, .92);
+  border: 1px solid rgba(109, 228, 255, .55);
+  box-shadow: 0 8px 24px rgba(2, 10, 20, .4);
+}
+.wk-km-pit[hidden] { display: none; }
+.wk-km-pit span { font-size: 12px; font-weight: 800; color: #9fe9ff; letter-spacing: .04em; }
+.wk-km-pit i { display: block; height: 7px; border-radius: 999px; background: rgba(120, 146, 170, .35); margin-top: 5px; overflow: hidden; }
+.wk-km-pit i b { display: block; height: 100%; width: 0; border-radius: 999px; background: linear-gradient(90deg, #6de4ff, #b8f7ff); }
+
+.wk-km-toast {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  transform: translate(-50%, -50%);
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: rgba(8, 21, 35, .88);
+  border: 1px solid rgba(141, 236, 206, .45);
+  color: #8decce;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  opacity: 0;
+  transition: opacity .18s ease, transform .18s ease;
+  white-space: nowrap;
+}
+.wk-km-toast.show { opacity: 1; transform: translate(-50%, -58%); }
+.wk-km-toast.bad { color: #ffb38a; border-color: rgba(255, 179, 138, .5); }
+.wk-km-toast.warn { color: #ffe07e; border-color: rgba(255, 224, 126, .5); }
+.wk-km-toast.plain { color: #eaf7ff; border-color: rgba(205, 232, 255, .35); }
+
+.wk-km-result,
+.wk-km-pause {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(4, 10, 18, .55);
+  pointer-events: auto;
+  z-index: 5;
+  backdrop-filter: blur(3px);
+}
+.wk-km-result[hidden],
+.wk-km-pause[hidden] { display: none; }
+.wk-km-card {
+  width: min(480px, 90vw);
+  padding: 22px 26px 20px;
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(18, 38, 60, .97), rgba(8, 20, 34, .97));
+  border: 1.4px solid rgba(205, 232, 255, .26);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, .5);
+  text-align: center;
+}
+.wk-km-card h2 { margin: 0 0 8px; font-size: 26px; font-weight: 900; letter-spacing: .04em; color: #ffd45c; }
+.wk-km-card p { margin: 0 0 16px; font-size: 14px; line-height: 1.8; color: rgba(232, 244, 255, .85); }
+.wk-km-card p strong { color: #fff; font-size: 16px; }
+.wk-km-standings {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 14px;
+  text-align: left;
+}
+.wk-km-row {
+  display: grid;
+  grid-template-columns: 22px 10px 1fr auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 9px;
+  background: rgba(205, 232, 255, .06);
+  border: 1px solid rgba(205, 232, 255, .08);
+  font-size: 13px;
+  color: #dbeaf6;
+}
+.wk-km-row.me {
+  background: rgba(255, 212, 92, .14);
+  border-color: rgba(255, 212, 92, .55);
+  color: #fff;
+  font-weight: 800;
+}
+.wk-km-row b {
+  font-family: "Bahnschrift SemiCondensed", "Bahnschrift", Consolas, monospace;
+  font-size: 16px;
+  font-weight: 900;
+  color: #ffd45c;
+  text-align: center;
+}
+.wk-km-row i { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px rgba(8, 21, 35, .8); }
+.wk-km-row span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wk-km-row span small { margin-left: 5px; font-size: 10px; font-weight: 700; color: #9fb8cb; }
+.wk-km-row em { font-style: normal; font-family: "Bahnschrift SemiCondensed", "Bahnschrift", Consolas, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.wk-km-row em small { font-size: 10px; color: #9fb8cb; }
+.wk-km-actions { display: flex; gap: 10px; }
+.wk-km-actions button {
+  flex: 1;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(205, 232, 255, .28);
+  background: rgba(8, 21, 35, .82);
+  color: #eaf7ff;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.wk-km-actions button:hover { background: rgba(24, 58, 86, .95); }
+.wk-km-actions button.wk-km-primary {
+  border-color: rgba(255, 212, 92, .55);
+  background: linear-gradient(180deg, #ffe07e, #ffcb3f);
+  color: #1b2532;
+}
+
+@media (max-width: 720px) {
+  .wk-km-board { padding: 7px 10px 6px; max-width: 56vw; }
+  .wk-km-stats { flex-wrap: wrap; row-gap: 2px; }
+  .wk-km-stats { gap: 4px; }
+  .wk-km-stats b { font-size: 15px; }
+  .wk-km-stats i { display: none; }
+  .wk-km-board small { font-size: 10px; white-space: normal; }
+  .wk-km-tip { top: auto; bottom: 152px; max-width: 94vw; width: max-content; padding: 6px 12px; }
+  .wk-km-tip strong { font-size: 12.5px; }
+  .wk-km-tip span { font-size: 10px; }
+  .wk-km-host { flex-direction: column; align-items: flex-end; gap: 5px; }
+  .wk-km-host button { padding: 6px 9px; font-size: 11px; }
+  .wk-km-speed { bottom: 84px; right: 10px; padding: 6px 10px; min-width: 104px; }
+  .wk-km-speed b { font-size: 24px; }
+  .wk-km-nitro { margin-top: 4px; }
+  .wk-km-pad { left: 10px; bottom: 12px; gap: 8px; }
+  .wk-km-pad button { width: 58px; height: 58px; font-size: 19px; border-radius: 16px; }
+  .wk-km-pedals { right: 10px; bottom: 12px; gap: 5px; flex-wrap: nowrap; max-width: none; }
+  .wk-km-pedals button { width: 46px; height: 58px; font-size: 11px; border-radius: 13px; gap: 1px; }
+  .wk-km-pedals button.gas { height: 70px; width: 52px; }
+  .wk-km-pedals button small { font-size: 9px; }
+  .wk-km-item { left: 10px; bottom: 84px; transform: none; }
+  .wk-km-item button { padding: 4px 9px 4px 5px; gap: 6px; }
+  .wk-km-item button b { width: 26px; height: 26px; font-size: 13px; }
+  .wk-km-item button span { font-size: 12px; }
+  .wk-km-item button small { font-size: 10px; }
+  .wk-km-pit { top: 102px; width: 170px; padding: 5px 8px; }
+  .wk-km-light { top: 16%; width: 36px; height: 96px; padding: 5px 6px; border-radius: 11px; }
+  .wk-km-light i { width: 20px; height: 20px; }
+  .wk-km-light { top: 16%; width: 36px; height: 96px; padding: 5px 6px; border-radius: 11px; }
+  .wk-km-light i { width: 20px; height: 20px; }
+  .wk-km-toast { font-size: 14px; top: 42%; }
+}

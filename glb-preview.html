@@ -1,0 +1,12 @@
+<!doctype html><html><body style="margin:0"><script type="module">
+import * as THREE from '/node_modules/three/build/three.module.js';
+import {GLTFLoader} from '/node_modules/three/examples/jsm/loaders/GLTFLoader.js';
+const s=new THREE.Scene();s.background=new THREE.Color('#d9e4ee');
+const cam=new THREE.PerspectiveCamera(42,innerWidth/innerHeight,.1,100);cam.position.set(0,2.0,6.5);cam.lookAt(0,1.1,0);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(devicePixelRatio);renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.15;document.body.appendChild(renderer.domElement);
+s.add(new THREE.HemisphereLight(0xffffff,0x657487,2.1));
+for (const [x,y,z,p] of [[-3,5,4,110],[3,3,-3,70]]) {const l=new THREE.DirectionalLight(0xffffff,p/45);l.position.set(x,y,z);s.add(l)}
+const floor=new THREE.Mesh(new THREE.PlaneGeometry(20,20),new THREE.MeshStandardMaterial({color:'#e8edf2',roughness:1}));floor.rotation.x=-Math.PI/2;floor.position.y=-.02;s.add(floor);
+const loader=new GLTFLoader();for(const [i,n] of ['doubao','naiwa'].entries()){const gltf=await loader.loadAsync('/media/characters/'+n+'.glb');const m=gltf.scene;m.position.x=i?1.2:-1.2;s.add(m);const b=new THREE.Box3().setFromObject(m);console.log(n,b.min.toArray(),b.max.toArray())}
+function render(){requestAnimationFrame(render);renderer.render(s,cam)}render();
+</script></body></html>

@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>027 宿舍 · 上床下桌</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%237fae9a'/%3E%3Ctext x='32' y='41' font-family='Arial Black,Arial' font-size='24' font-weight='900' text-anchor='middle' fill='%231b1f1c'%3E027%3C/text%3E%3C/svg%3E" />
+    <style>
+      :root {
+        --mint: #7fae9a;
+        --mint-deep: #4d7f6c;
+        --mint-soft: #dcebe3;
+        --cream: #f6f1e4;
+        --paper: rgba(250, 247, 240, 0.86);
+        --ink: #1d2420;
+        --ink-soft: #56635c;
+        --line: rgba(29, 36, 32, 0.12);
+        --oak: #d9b680;
+        --glass: rgba(252, 250, 244, 0.72);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #cfd8d6;
+        color: var(--ink);
+        font-family: 'PingFang SC', 'Microsoft YaHei', 'Noto Sans SC', 'Segoe UI', system-ui, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        user-select: none;
+      }
+      #stage {
+        position: fixed;
+        inset: 0;
+        cursor: grab;
+        touch-action: none;
+      }
+      #stage.grabbing {
+        cursor: grabbing;
+      }
+      #scene {
+        display: block;
+        width: 100%;
+        height: 100%;
+        outline: none;
+      }
+
+      /* 四角轻微压暗，把画面收进“房间里” */
+      .vignette {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background:
+          radial-gradient(120% 90% at 50% 45%, transparent 58%, rgba(18, 24, 22, 0.22) 100%),
+          linear-gradient(180deg, rgba(14, 20, 18, 0.18) 0%, transparent 16%, transparent 80%, rgba(14, 20, 18, 0.3) 100%);
+        transition: opacity 0.6s ease;
+      }
+
+      /* ---------- 顶部 ---------- */
+      .top {
+        position: fixed;
+        top: 0;
+        left: 0;
+        right: 0;
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 12px;
+        padding: max(18px, env(safe-area-inset-top)) 20px 0;
+        pointer-events: none;
+      }
+      .brand {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 9px 16px 9px 10px;
+        border-radius: 18px;
+        background: var(--glass);
+        border: 1px solid rgba(255, 255, 255, 0.65);
+        box-shadow: 0 10px 30px rgba(20, 28, 24, 0.16);
+        backdrop-filter: blur(14px) saturate(1.1);
+      }
+      .brand-badge {
+        width: 42px;
+        height: 42px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(circle at 34% 28%, #a9d0bd, #6d9d89 70%);
+        color: #18211d;
+        font: 900 15px/1 'Arial Black', 'Segoe UI', sans-serif;
+        letter-spacing: 0.02em;
+        box-shadow: inset 0 -2px 4px rgba(0, 0, 0, 0.18), 0 3px 8px rgba(40, 70, 58, 0.3);
+      }
+      .brand-text b {
+        display: block;
+        font-size: 15px;
+        letter-spacing: 0.04em;
+        font-weight: 700;
+      }
+      .brand-text span {
+        display: block;
+        margin-top: 2px;
+        font-size: 11.5px;
+        color: var(--ink-soft);
+        letter-spacing: 0.06em;
+      }
+      .top-right {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .seg {
+        display: flex;
+        padding: 4px;
+        border-radius: 999px;
+        background: var(--glass);
+        border: 1px solid rgba(255, 255, 255, 0.65);
+        box-shadow: 0 10px 30px rgba(20, 28, 24, 0.16);
+        backdrop-filter: blur(14px);
+      }
+      .seg button {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--ink-soft);
+        font: 600 12.5px/1 inherit;
+        letter-spacing: 0.06em;
+        padding: 8px 14px;
+        border-radius: 999px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        transition: background 0.25s, color 0.25s, box-shadow 0.25s;
+      }
+      .seg button svg {
+        width: 14px;
+        height: 14px;
+      }
+      .seg button.on {
+        background: #22302a;
+        color: #f7f3e8;
+        box-shadow: 0 3px 10px rgba(20, 30, 26, 0.32);
+      }
+
+      /* ---------- 底部操作栏 ---------- */
+      .dock {
+        position: fixed;
+        left: 50%;
+        bottom: max(18px, env(safe-area-inset-bottom));
+        transform: translateX(-50%);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 9px;
+        width: min(760px, calc(100vw - 24px));
+        pointer-events: none;
+      }
+      .dock-row {
+        pointer-events: auto;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px;
+        border-radius: 20px;
+        background: var(--glass);
+        border: 1px solid rgba(255, 255, 255, 0.65);
+        box-shadow: 0 14px 36px rgba(18, 26, 22, 0.22);
+        backdrop-filter: blur(16px) saturate(1.1);
+        max-width: 100%;
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      .dock-row::-webkit-scrollbar {
+        display: none;
+      }
+      .act {
+        appearance: none;
+        border: 0;
+        background: transparent;
+        color: var(--ink);
+        font: 600 13px/1 inherit;
+        letter-spacing: 0.04em;
+        padding: 10px 14px;
+        border-radius: 14px;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        white-space: nowrap;
+        transition: background 0.22s, color 0.22s, transform 0.15s;
+      }
+      .act:hover {
+        background: rgba(29, 36, 32, 0.07);
+      }
+      .act:active {
+        transform: scale(0.96);
+      }
+      .act svg {
+        width: 17px;
+        height: 17px;
+        flex: none;
+      }
+      .act kbd {
+        font: 700 10px/1 'Segoe UI', sans-serif;
+        padding: 3px 5px;
+        border-radius: 5px;
+        background: rgba(29, 36, 32, 0.08);
+        color: var(--ink-soft);
+        letter-spacing: 0.02em;
+      }
+      .act.on {
+        background: var(--mint);
+        color: #10201a;
+      }
+      .act.on kbd {
+        background: rgba(16, 32, 26, 0.16);
+        color: #10201a;
+      }
+      .sep {
+        width: 1px;
+        align-self: stretch;
+        margin: 6px 4px;
+        background: var(--line);
+        flex: none;
+      }
+      .act.view {
+        color: var(--ink-soft);
+        font-weight: 600;
+        padding: 10px 12px;
+      }
+      .act.view.on {
+        background: #22302a;
+        color: #f7f3e8;
+      }
+      .hint {
+        font-size: 11.5px;
+        letter-spacing: 0.08em;
+        color: rgba(250, 247, 240, 0.92);
+        text-shadow: 0 1px 6px rgba(10, 16, 14, 0.6);
+        display: flex;
+        gap: 14px;
+        white-space: nowrap;
+      }
+
+      /* ---------- 热点图钉 ---------- */
+      #pins {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        overflow: hidden;
+      }
+      .pin {
+        position: absolute;
+        left: 0;
+        top: 0;
+        width: 0;
+        height: 0;
+        padding: 0;
+        border: 0;
+        background: none;
+        cursor: pointer;
+        pointer-events: none;
+        transition: opacity 0.25s ease;
+        font-family: inherit;
+      }
+      .pin-dot {
+        position: absolute;
+        left: -7px;
+        top: -7px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: rgba(250, 247, 240, 0.95);
+        border: 2px solid var(--mint-deep);
+        box-shadow: 0 0 0 0 rgba(250, 247, 240, 0.65), 0 2px 8px rgba(0, 0, 0, 0.35);
+        animation: pulse 2.4s ease-out infinite;
+      }
+      @keyframes pulse {
+        0% {
+          box-shadow: 0 0 0 0 rgba(250, 247, 240, 0.6), 0 2px 8px rgba(0, 0, 0, 0.35);
+        }
+        70% {
+          box-shadow: 0 0 0 12px rgba(250, 247, 240, 0), 0 2px 8px rgba(0, 0, 0, 0.35);
+        }
+        100% {
+          box-shadow: 0 0 0 0 rgba(250, 247, 240, 0), 0 2px 8px rgba(0, 0, 0, 0.35);
+        }
+      }
+      .pin-label {
+        position: absolute;
+        left: 14px;
+        top: -13px;
+        padding: 5px 10px;
+        border-radius: 999px;
+        background: rgba(250, 247, 240, 0.92);
+        color: var(--ink);
+        font: 600 11.5px/1.2 inherit;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+        box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+        opacity: 0;
+        transform: translateX(-4px);
+        transition: opacity 0.2s, transform 0.2s;
+        pointer-events: none;
+      }
+      .pin:hover .pin-label,
+      .pin:focus-visible .pin-label {
+        opacity: 1;
+        transform: translateX(0);
+      }
+      .pin:hover .pin-dot {
+        background: var(--mint);
+      }
+
+      /* ---------- 讲解气泡 ---------- */
+      #toast {
+        position: fixed;
+        left: 20px;
+        bottom: 104px;
+        width: min(320px, calc(100vw - 40px));
+        padding: 14px 16px 15px;
+        border-radius: 18px;
+        background: rgba(250, 247, 240, 0.94);
+        border: 1px solid rgba(255, 255, 255, 0.8);
+        box-shadow: 0 16px 40px rgba(16, 24, 20, 0.26);
+        backdrop-filter: blur(14px);
+        opacity: 0;
+        transform: translateY(10px) scale(0.98);
+        transition: opacity 0.3s ease, transform 0.3s ease;
+        pointer-events: none;
+      }
+      #toast.show {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+      }
+      #toast-title {
+        font-size: 14px;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      #toast-title::before {
+        content: '';
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: var(--mint-deep);
+      }
+      #toast-body {
+        margin-top: 6px;
+        font-size: 12.5px;
+        line-height: 1.65;
+        color: var(--ink-soft);
+        letter-spacing: 0.03em;
+      }
+
+      /* ---------- 载入 ---------- */
+      #loading {
+        position: fixed;
+        inset: 0;
+        z-index: 20;
+        display: grid;
+        place-items: center;
+        background: #edf0e8;
+        transition: opacity 0.7s ease, visibility 0.7s;
+      }
+      #loading.hidden {
+        opacity: 0;
+        visibility: hidden;
+        pointer-events: none;
+      }
+      .loader {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        color: #3c4a43;
+        font-size: 12.5px;
+        letter-spacing: 0.2em;
+      }
+      .loader-badge {
+        width: 58px;
+        height: 58px;
+        border-radius: 50%;
+        display: grid;
+        place-items: center;
+        background: radial-gradient(circle at 34% 28%, #a9d0bd, #6d9d89 70%);
+        color: #18211d;
+        font: 900 18px/1 'Arial Black', sans-serif;
+        animation: breathe 1.6s ease-in-out infinite;
+      }
+      @keyframes breathe {
+        50% {
+          transform: scale(1.07);
+        }
+      }
+
+      /* 黄昏时界面也略微偏暖 */
+      body.is-dusk .brand,
+      body.is-dusk .dock-row,
+      body.is-dusk .seg {
+        background: rgba(250, 243, 232, 0.8);
+      }
+      body.is-dusk .vignette {
+        background:
+          radial-gradient(120% 90% at 50% 45%, transparent 55%, rgba(30, 16, 10, 0.3) 100%),
+          linear-gradient(180deg, rgba(30, 16, 10, 0.2) 0%, transparent 18%, transparent 78%, rgba(30, 16, 10, 0.36) 100%);
+      }
+
+      /* 嵌入校园漫游时：左上角让给父页面的「返回校园」，本页只保留右上角昼夜切换 */
+      body.embed .brand {
+        display: none;
+      }
+      body.embed .top {
+        justify-content: flex-end;
+      }
+
+      body.no-ui .top,
+      body.no-ui .dock,
+      body.no-ui #toast,
+      body.no-ui #pins,
+      body.no-ui .vignette {
+        display: none !important;
+      }
+
+      @media (max-width: 720px) {
+        .hint {
+          display: none;
+        }
+        .brand-text span {
+          display: none;
+        }
+        .brand {
+          padding: 8px 12px 8px 8px;
+        }
+        .seg button {
+          padding: 8px 11px;
+        }
+        .act {
+          padding: 10px 11px;
+        }
+        .act kbd {
+          display: none;
+        }
+        #toast {
+          bottom: 92px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"><canvas id="scene"></canvas></div>
+    <div class="vignette"></div>
+
+    <div id="pins"></div>
+
+    <header class="top">
+      <div class="brand">
+        <div class="brand-badge">027</div>
+        <div class="brand-text">
+          <b>027 宿舍 · 六人间上床下桌</b>
+          <span>浅木书桌 / 薄荷绿衣柜 / 磨砂玻璃阳台门</span>
+        </div>
+      </div>
+      <div class="top-right">
+        <div class="seg" role="group" aria-label="光线氛围">
+          <button type="button" data-mood="day">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4.2" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4M5.3 5.3l1.7 1.7M17 17l1.7 1.7M18.7 5.3L17 7M7 17l-1.7 1.7" /></svg>
+            白天
+          </button>
+          <button type="button" data-mood="dusk">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 17.5h18M6.5 17.5a5.5 5.5 0 0 1 11 0M12 5v2.6M4.6 9.4l1.8 1.8M19.4 9.4l-1.8 1.8M1.5 20.5h21" /></svg>
+            黄昏
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div id="toast" role="status">
+      <div id="toast-title"></div>
+      <div id="toast-body"></div>
+    </div>
+
+    <footer class="dock">
+      <div class="dock-row">
+        <button type="button" class="act" data-action="wardrobe">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="1.6" /><path d="M12 3.5v17M9.4 11v2.4M14.6 11v2.4" /></svg>
+          027 衣柜 <kbd>Q</kbd>
+        </button>
+        <button type="button" class="act" data-action="balcony">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="4" y="3.5" width="16" height="17" rx="1.4" /><path d="M12 3.5v17M8.2 10.4 6.6 12l1.6 1.6M15.8 10.4l1.6 1.6-1.6 1.6" /></svg>
+          阳台推拉门 <kbd>E</kbd>
+        </button>
+        <button type="button" class="act" data-action="light">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="7" y="2.8" width="10" height="13" rx="2" /><path d="M12 15.8V21M9.5 9.5h5" /></svg>
+          顶灯 <kbd>F</kbd>
+        </button>
+        <span class="sep"></span>
+        <button type="button" class="act view" data-view="door">门口</button>
+        <button type="button" class="act view" data-view="desk">027 书桌</button>
+        <button type="button" class="act view" data-view="detail">书桌细节</button>
+        <button type="button" class="act view" data-view="entry">入门墙</button>
+        <button type="button" class="act view" data-view="overview">全景</button>
+      </div>
+      <div class="hint">
+        <span>拖动画面转头</span>
+        <span>W A S D 在走道里走动</span>
+        <span>滚轮缩放</span>
+        <span>点击图钉查看细节</span>
+      </div>
+    </footer>
+
+    <div id="loading">
+      <div class="loader">
+        <div class="loader-badge">027</div>
+        <div>正在推门进入 027…</div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/dorm-027/main.ts"></script>
+  </body>
+</html>

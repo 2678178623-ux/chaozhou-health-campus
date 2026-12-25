@@ -1,0 +1,99 @@
+/* 校园好友社交面板 —— 与参考视频同款的米白卡片（姓名 / 社团 / 5 颗红心 / 台词 / 聊一聊 / 再见 + 送份礼物） */
+
+.experience dialog.cf-dialog{
+  position:fixed;left:50%;bottom:24px;top:auto;right:auto;inset:auto auto 24px 50%;
+  transform:translateX(-50%);width:min(880px,calc(100vw - 28px));max-width:none;max-height:none;height:auto;
+  margin:0;padding:15px 20px 13px 26px;border:0;border-radius:26px;overflow:visible;
+  display:none;align-items:stretch;gap:0;color:#252a31;z-index:60;
+  background:linear-gradient(180deg,#fcf9f1 0%,#f3ecdc 100%);
+  box-shadow:0 20px 46px rgba(6,12,22,.46),inset 0 2px 0 rgba(255,255,255,.75),0 0 0 1px rgba(120,100,70,.16);
+  font-family:"PingFang SC","Microsoft YaHei","Noto Sans SC",system-ui,sans-serif;
+}
+.experience dialog.cf-dialog[open]{display:flex;animation:cfCardIn .28s cubic-bezier(.2,.9,.3,1.08)}
+.experience dialog.cf-dialog *{box-sizing:border-box}
+.experience[data-forced-landscape=true] dialog.cf-dialog{inset:auto auto 14px 50%;transform:translateX(-50%);width:min(760px,calc(100vw - 24px));max-height:none}
+
+@keyframes cfCardIn{from{opacity:0;transform:translateX(-50%) translateY(26px) scale(.98)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
+
+.cf-dialog .cf-left{flex:1;min-width:0;display:flex;flex-direction:column}
+.cf-dialog .cf-head{display:flex;align-items:center;gap:10px;min-height:32px}
+.cf-dialog .cf-head>b{font-family:"Songti SC","STSong","SimSun","Noto Serif SC",serif;font-size:27px;line-height:1;font-weight:900;letter-spacing:3px;color:#1f242b}
+.cf-dialog .cf-club{font-size:11.5px;font-weight:700;letter-spacing:1px;color:#5d6f54;background:#e4ead9;border-radius:7px;padding:4px 9px 3px;line-height:1.2}
+.cf-dialog .cf-hearts{display:flex;gap:4px;margin-left:auto;padding-right:6px}
+.cf-dialog .cf-heart{display:block;width:17px;height:17px;flex:none}
+.cf-dialog .cf-heart path{fill:#dcd2c1;transition:fill .25s}
+.cf-dialog .cf-heart.on path{fill:#e2463a}
+.cf-dialog .cf-heart.pop{animation:cfHeartPop .48s cubic-bezier(.2,1.7,.4,1)}
+@keyframes cfHeartPop{0%{transform:scale(.3)}55%{transform:scale(1.55)}100%{transform:scale(1)}}
+
+.cf-dialog .cf-text{margin:8px 0 0;flex:1;display:flex;align-items:center;min-height:44px;font-family:"Songti SC","STSong","SimSun","Noto Serif SC",serif;font-size:17.5px;line-height:1.5;font-weight:600;letter-spacing:.4px;color:#2a2e35}
+.cf-dialog .cf-text.hop{animation:cfTextHop .28s ease-out}
+@keyframes cfTextHop{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
+
+.cf-dialog .cf-btns{display:flex;align-items:center;gap:10px;padding-bottom:2px}
+.cf-dialog .cf-btn{display:inline-flex;align-items:center;gap:7px;height:36px;min-height:0;padding:0 13px 0 15px;border:0;border-radius:999px;font-size:14.5px;font-weight:800;letter-spacing:.5px;white-space:nowrap;line-height:1;cursor:pointer;box-shadow:none;transition:transform .08s,filter .12s,background .12s}
+.cf-dialog .cf-btn:active{transform:scale(.95)}
+.cf-dialog .cf-btn svg{width:17px;height:17px}
+.cf-dialog .cf-btn kbd{display:inline-block;height:21px;line-height:19px;padding:0 7px;margin-left:3px;border-radius:6px;font:700 11px/19px ui-monospace,"SF Mono",Consolas,monospace;border:0;background:transparent}
+.cf-dialog .cf-green{background:linear-gradient(180deg,#24584f,#173f3a);color:#f4efdf;box-shadow:0 4px 10px rgba(20,50,46,.32)}
+.cf-dialog .cf-green:hover{filter:brightness(1.1)}
+.cf-dialog .cf-green kbd{background:rgba(255,255,255,.13);border:1px solid rgba(255,255,255,.24);color:#e9f3ee}
+.cf-dialog .cf-plain{background:#eae2d2;color:#3b4048}
+.cf-dialog .cf-plain:hover{background:#e2d8c4}
+.cf-dialog .cf-plain kbd{background:#ddd3bf;border:1px solid #c9bea6;color:#4a4f56}
+
+.cf-dialog .cf-sep{flex:0 0 1px;margin:3px 20px 3px 22px;background:linear-gradient(180deg,transparent,#d8cdb8 16%,#d8cdb8 84%,transparent)}
+.cf-dialog .cf-right{flex:0 0 322px;width:322px;display:flex;flex-direction:column;min-width:0}
+.cf-dialog .cf-gift-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px}
+.cf-dialog .cf-gift-t{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:800;letter-spacing:.5px;color:#3a2f24}
+.cf-dialog .cf-gift-t svg{width:15px;height:15px;color:#a4562c}
+.cf-dialog .cf-gift-state{font-style:normal;font-size:11.5px;font-weight:700;letter-spacing:.5px;color:#8a7f6d;white-space:nowrap}
+.cf-dialog .cf-gift-state.done{color:#c9443a}
+
+.cf-dialog .cf-gifts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}
+.cf-dialog .cf-gift{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:0;height:98px;min-height:0;padding:8px 4px 6px;border:1.5px solid transparent;border-radius:12px;cursor:pointer;box-shadow:none;background:#f6efdd;transition:transform .12s,background .15s,box-shadow .15s,opacity .2s}
+.cf-dialog .cf-gift:hover{transform:translateY(-1px);background:#fbf6e8}
+.cf-dialog .cf-gift.cf-g0{background:#fdf1dc}
+.cf-dialog .cf-gift.cf-g1{background:#fdebee}
+.cf-dialog .cf-gift.cf-g2{background:#e8f3ee}
+.cf-dialog .cf-gift .cf-gnum{position:absolute;left:6px;top:6px;display:grid;place-items:center;width:18px;height:18px;border-radius:6px;background:rgba(255,255,255,.82);border:1px solid #d9cdb6;font:800 10.5px/1 ui-monospace,Consolas,monospace;font-style:normal;color:#6a5a41}
+.cf-dialog .cf-gift .cf-gico{display:block;width:44px;height:44px;margin-top:2px}
+.cf-dialog .cf-gift .cf-gico svg{display:block;width:100%;height:100%}
+.cf-dialog .cf-gift b{margin-top:3px;font-size:12.5px;font-weight:800;letter-spacing:.3px;color:#3a2f24;white-space:nowrap}
+.cf-dialog .cf-gift.is-selected{border-color:#1f1c18;background:#fffaf0;box-shadow:0 6px 14px rgba(40,30,10,.16);transform:translateY(-2px)}
+.cf-dialog .cf-gift.is-off{opacity:.5;filter:grayscale(.4)}
+.cf-dialog .cf-gift.is-off:hover{transform:none}
+
+/* 飘心与轻提示 */
+.cf-fx{position:fixed;inset:0;z-index:61;pointer-events:none;overflow:hidden}
+.cf-heartfly{position:absolute;bottom:120px;transform:translate(-50%,-50%);font-size:24px;line-height:1;color:#ff5563;text-shadow:0 0 8px rgba(255,120,130,.55),0 2px 6px rgba(0,0,0,.25);animation:cfHeartUp 1.2s ease-out forwards}
+.cf-heartfly.big{font-size:34px;color:#ff3d55}
+@keyframes cfHeartUp{0%{opacity:0;margin-top:0;transform:translate(-50%,-30%) scale(.4)}18%{opacity:1;margin-top:-40px;transform:translate(-50%,-80%) scale(1.15)}100%{opacity:0;margin-top:-230px;transform:translate(calc(-50% + var(--dx,0px)),-120%) scale(.85)}}
+.cf-toast{position:fixed;left:50%;top:max(88px,11vh);transform:translateX(-50%);z-index:62;padding:9px 20px;border-radius:999px;background:rgba(10,32,28,.9);border:1px solid rgba(160,230,205,.45);color:#c9f5e4;font-size:13px;font-weight:700;letter-spacing:.5px;white-space:nowrap;pointer-events:none;box-shadow:0 8px 22px rgba(0,0,0,.28)}
+.cf-toast[hidden]{display:none}
+.cf-toast.pop{animation:cfToastPop .32s cubic-bezier(.2,1.4,.4,1)}
+@keyframes cfToastPop{from{opacity:0;transform:translateX(-50%) translateY(-8px) scale(.94)}to{opacity:1;transform:translateX(-50%) translateY(0) scale(1)}}
+
+/* 面板打开时收起底部互动条与摇杆，避免遮挡卡片 */
+.experience.cf-talking :is(.wk-activity,.wk-shortcuts,.wk-vehicle,.wk-stick,.wk-jump,.wk-brake,.wk-nearby-cat,.wk-book,.wk-arena-entry){opacity:0!important;pointer-events:none!important;visibility:hidden}
+
+@media (max-width:760px){
+  .experience dialog.cf-dialog{flex-direction:column;bottom:10px;padding:13px 14px 12px;border-radius:20px;gap:0}
+  .cf-dialog .cf-head>b{font-size:22px;letter-spacing:2px}
+  .cf-dialog .cf-text{font-size:15px;min-height:40px;margin-top:6px}
+  .cf-dialog .cf-sep{display:none}
+  .cf-dialog .cf-right{flex:none;width:auto;margin-top:10px;padding-top:9px;border-top:1px solid #d8cdb8}
+  .cf-dialog .cf-gifts{margin-top:6px}
+  .cf-dialog .cf-gift{height:88px}
+  .cf-dialog .cf-gift .cf-gico{width:38px;height:38px}
+  .cf-dialog .cf-gift b{font-size:11.5px}
+  .cf-heartfly{bottom:190px}
+}
+@media (max-height:520px){
+  .experience dialog.cf-dialog{bottom:8px;padding:10px 16px 9px 20px}
+  .cf-dialog .cf-gift{height:84px}
+  .cf-dialog .cf-gift .cf-gico{width:36px;height:36px}
+  .cf-dialog .cf-gift .cf-gnum{display:none}
+  .cf-dialog .cf-text{min-height:36px;font-size:15.5px}
+  .cf-heartfly{bottom:80px}
+}

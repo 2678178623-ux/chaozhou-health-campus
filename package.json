@@ -1,0 +1,28 @@
+{
+  "name": "chaozhou-health-campus",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc --noEmit && vite build",
+    "build:offline": "node scripts/build-offline.mjs",
+    "preview": "vite preview --host 127.0.0.1",
+    "deploy:create": "wrangler pages project create chaozhou-health-campus --production-branch main",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name chaozhou-health-campus --branch main --commit-dirty=true",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "cannon-es": "^0.20.0",
+    "three": "^0.181.1"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/three": "^0.181.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.9.3",
+    "vite": "^7.2.2",
+    "vitest": "^4.0.8",
+    "wrangler": "^4.161.0"
+  }
+}

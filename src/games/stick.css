@@ -1,0 +1,84 @@
+/* =====================================================================
+   火柴人足球 · Stickman Soccer —— 街机 2D 横版 3V3（js/stick.js）
+   独立模块样式：挂载容器内等比缩放 1280×720，不与宿主样式冲突
+   ===================================================================== */
+.stk-root{
+  position:absolute;inset:0;overflow:hidden;color:#f1f7fd;
+  font-family:var(--ui,"Microsoft YaHei UI","PingFang SC","Microsoft YaHei",sans-serif);
+  -webkit-user-select:none;user-select:none;pointer-events:auto;background:#081627;
+}
+.stk-root.hidden{display:none !important}
+.stk-stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform:translate(-50%,-50%);transform-origin:50% 50%}
+.stk-cv{position:absolute;inset:0;display:block;width:1280px;height:720px;border-radius:0}
+.stk-root button{touch-action:none;cursor:pointer}
+.stk-root kbd{display:inline-block;min-width:20px;padding:1px 6px;margin:0 2px;border-radius:5px;background:#16304a;
+  border:1px solid rgba(205,232,255,.28);font:800 11px/1.5 var(--num,"Consolas",monospace);color:#eaf4ff;vertical-align:1px}
+
+/* ---------- 顶部记分牌 ---------- */
+.stk-board{position:absolute;left:50%;top:12px;transform:translateX(-50%);display:flex;align-items:stretch;gap:0;
+  border-radius:16px;overflow:hidden;background:rgba(7,18,31,.9);border:1.4px solid rgba(205,232,255,.26);
+  box-shadow:0 10px 28px rgba(0,0,0,.42);backdrop-filter:blur(6px);white-space:nowrap}
+.stk-team{display:flex;align-items:center;gap:12px;padding:8px 16px;font-size:17px;font-weight:900;letter-spacing:2px}
+.stk-team i{font-style:normal;opacity:.86}
+.stk-team b{font:900 32px/1 var(--num,"Bahnschrift","Consolas",monospace);min-width:26px;text-align:center}
+.stk-team.chn{background:linear-gradient(180deg,rgba(226,59,64,.34),rgba(226,59,64,.12));color:#ffe9ea}
+.stk-team.chn b{color:#ffd45c}
+.stk-team.jpn{background:linear-gradient(180deg,rgba(47,111,224,.34),rgba(47,111,224,.12));color:#e7efff}
+.stk-team.jpn b{color:#9cc2ff}
+.stk-mid{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:6px 22px;background:rgba(10,24,40,.92);border-left:1px solid rgba(205,232,255,.14);border-right:1px solid rgba(205,232,255,.14)}
+.stk-mid b{font:900 25px/1.1 var(--num,"Bahnschrift","Consolas",monospace);letter-spacing:2px;color:#fff}
+.stk-mid small{font-size:10.5px;font-weight:800;letter-spacing:2px;color:rgba(232,244,255,.66);margin-top:2px}
+
+/* ---------- 右上按钮 ---------- */
+.stk-tr{position:absolute;right:16px;top:14px;display:flex;gap:8px}
+.stk-tb{padding:8px 14px;border-radius:11px;background:rgba(8,21,35,.86);border:1.2px solid rgba(205,232,255,.24);
+  color:#eaf4ff;font-size:13px;font-weight:800;letter-spacing:.5px;transition:background .15s,transform .1s}
+.stk-tb:hover{background:rgba(24,52,80,.92)}
+.stk-tb:active{transform:scale(.96)}
+
+/* ---------- 底部提示 ---------- */
+.stk-tip{position:absolute;left:16px;bottom:14px;display:flex;flex-direction:column;gap:5px;max-width:640px;pointer-events:none}
+.stk-ctrl{display:inline-flex;align-self:flex-start;padding:4px 12px;border-radius:999px;background:rgba(8,21,35,.84);
+  border:1px solid rgba(255,212,92,.4);color:#ffd45c;font-size:13px;font-weight:800;letter-spacing:.5px}
+.stk-keys{font-size:12.5px;font-weight:700;color:rgba(236,246,255,.92);background:rgba(8,21,35,.78);padding:5px 12px;border-radius:10px;
+  border:1px solid rgba(205,232,255,.14);line-height:1.9}
+
+/* ---------- 触屏 / 鼠标按钮 ---------- */
+.stk-pad{position:absolute;inset:0;pointer-events:none}
+.stk-pad-l,.stk-pad-r{position:absolute;bottom:96px;display:flex;gap:7px;pointer-events:auto}
+.stk-pad-l{left:16px}
+.stk-pad-r{right:16px}
+.stk-pad button{width:52px;height:48px;border-radius:14px;background:rgba(8,21,35,.8);border:1.3px solid rgba(205,232,255,.26);
+  color:#ffd45c;font-size:18px;font-weight:900;box-shadow:0 6px 14px rgba(0,0,0,.3);backdrop-filter:blur(4px)}
+.stk-pad button.big{width:62px;height:56px;background:linear-gradient(180deg,#ffe07e,#ffcb3f);color:#1b2532;border-color:rgba(255,255,255,.5);font-size:22px}
+.stk-pad button.on{background:rgba(255,212,92,.42);color:#fff}
+
+/* ---------- 暂停 / 结算弹层 ---------- */
+.stk-pause,.stk-result{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(4,10,18,.58);
+  backdrop-filter:blur(3px);z-index:40}
+.stk-result{z-index:41;background:rgba(4,10,18,.66)}
+.stk-pause.hidden,.stk-result.hidden{display:none !important}
+.stk-card{width:min(520px,86%);padding:24px 28px 22px;border-radius:24px;text-align:center;
+  background:linear-gradient(180deg,rgba(18,38,60,.97),rgba(8,20,34,.97));border:1.5px solid rgba(205,232,255,.28);
+  box-shadow:0 24px 70px rgba(0,0,0,.55)}
+.stk-result .stk-card{width:min(660px,90%)}
+.stk-kicker{font-size:13px;font-weight:900;letter-spacing:3px;color:#ffd45c}
+.stk-card h3{margin:8px 0 16px;font-size:30px;font-weight:900;letter-spacing:1.5px;line-height:1.25}
+.stk-stats{display:flex;flex-direction:column;gap:6px;margin-bottom:18px}
+.stk-stat{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:8px 13px;border-radius:10px;
+  background:rgba(255,255,255,.055);font-size:14px}
+.stk-stat span{color:rgba(232,244,255,.78);flex:0 0 auto}
+.stk-stat b{font-weight:800;text-align:right}
+.stk-stat.hl{background:rgba(255,212,92,.14);border:1px solid rgba(255,212,92,.36)}
+.stk-stat.hl b{color:#ffd45c}
+.stk-pbtns{display:flex;gap:10px}
+.stk-b{flex:1 1 0;padding:12px 16px;border-radius:13px;font-size:15px;font-weight:900;letter-spacing:.5px;
+  background:rgba(255,255,255,.08);border:1.3px solid rgba(205,232,255,.26);color:#eaf4ff}
+.stk-b:hover{background:rgba(255,255,255,.14)}
+.stk-b.primary{background:linear-gradient(180deg,#ffe07e,#ffcb3f);border-color:rgba(255,255,255,.45);color:#1b2532}
+.stk-b.primary:hover{background:linear-gradient(180deg,#ffe98f,#ffd14f)}
+
+/* ---------- 宿主页面里的挂载层（index.html #stage 内） ---------- */
+.stick-host{display:none;position:absolute;inset:0;z-index:36;pointer-events:auto}
+body.mode-stick .stick-host{display:block}
+body.mode-stick #hud-drive,body.mode-stick #hud-bad,body.mode-stick #hud-snow,body.mode-stick #hud-ref{display:none !important}

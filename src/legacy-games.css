@@ -1,0 +1,16 @@
+/* 完整版小游戏（裁判 / 火柴人足球）全屏宿主层；以及比赛期间隐藏校园漫游 HUD 的通用规则 */
+.wk-legacy-host {
+  position: fixed;
+  inset: 0;
+  z-index: 3400;
+  background: #08111f;
+  color: #f1f7fd;
+  outline: none;
+  overflow: hidden;
+}
+
+.wk-legacy-host[hidden] { display: none; }
+
+body.wk-game-on .walk-hud,
+body.wk-game-on .environment-switch,
+body.wk-game-on .wk-arena-entry { display: none !important; }

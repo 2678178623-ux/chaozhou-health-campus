@@ -1,0 +1,233 @@
+/* 3D 羽毛球对战（直接运行在潮州校园已有球场上的 HUD 层） */
+.wk-bm {
+  position: fixed;
+  inset: 0;
+  z-index: 3500;
+  pointer-events: none;
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  color: #eaf7ff;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wk-bm[hidden] { display: none; }
+.wk-bm button { pointer-events: auto; font-family: inherit; }
+
+.wk-bm-score {
+  position: absolute;
+  left: clamp(10px, 2vw, 24px);
+  top: clamp(10px, 2vh, 22px);
+  padding: 10px 16px 9px;
+  border-radius: 14px;
+  background: rgba(8, 21, 35, .82);
+  border: 1px solid rgba(205, 232, 255, .22);
+  box-shadow: 0 10px 30px rgba(2, 10, 20, .35);
+  backdrop-filter: blur(4px);
+}
+.wk-bm-score b { font-size: 26px; font-weight: 900; color: #ffd45c; line-height: 1; padding: 0 3px; display: inline-block; }
+.wk-bm-score .wk-bm-you { color: #eaf7ff; }
+.wk-bm-score .wk-bm-opp { color: #eaf7ff; }
+.wk-bm-score b.bump { animation: wk-bm-bump .35s ease; }
+@keyframes wk-bm-bump { 40% { transform: scale(1.35); color: #8decce; } }
+.wk-bm-score small {
+  display: block;
+  margin-top: 5px;
+  color: #a9c6d8;
+  font-size: 12px;
+  letter-spacing: .02em;
+}
+.wk-bm-tip {
+  position: absolute;
+  left: 50%;
+  top: clamp(10px, 2vh, 22px);
+  transform: translateX(-50%);
+  max-width: min(560px, 62vw);
+  padding: 9px 20px;
+  border-radius: 14px;
+  background: rgba(8, 21, 35, .82);
+  border: 1px solid rgba(255, 212, 92, .35);
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(2, 10, 20, .35);
+  transition: border-color .15s ease;
+}
+.wk-bm-tip strong { display: block; font-size: 15px; color: #ffe7a6; letter-spacing: .03em; }
+.wk-bm-tip span { display: block; margin-top: 2px; font-size: 12px; color: #cfe3f0; }
+.wk-bm-tip.perfect { border-color: #8decce; box-shadow: 0 0 0 2px rgba(141, 236, 206, .28), 0 10px 30px rgba(2, 10, 20, .35); }
+.wk-bm-tip.perfect strong { color: #8decce; }
+.wk-bm-tip.good strong { color: #ffe07e; }
+.wk-bm-tip.warn strong { color: #ffb38a; }
+
+.wk-bm-host {
+  position: absolute;
+  right: clamp(10px, 2vw, 24px);
+  top: clamp(10px, 2vh, 22px);
+  display: flex;
+  gap: 8px;
+}
+.wk-bm-host button {
+  padding: 8px 13px;
+  border-radius: 10px;
+  border: 1px solid rgba(205, 232, 255, .28);
+  background: rgba(8, 21, 35, .8);
+  color: #eaf7ff;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(4px);
+}
+.wk-bm-host button:hover { background: rgba(24, 58, 86, .95); }
+.wk-bm-host button.wk-bm-primary {
+  border-color: rgba(255, 212, 92, .55);
+  background: linear-gradient(180deg, #ffe07e, #ffcb3f);
+  color: #1b2532;
+}
+
+.wk-bm-toast {
+  position: absolute;
+  left: 50%;
+  top: 30%;
+  transform: translate(-50%, -50%);
+  padding: 8px 20px;
+  border-radius: 999px;
+  background: rgba(8, 21, 35, .88);
+  border: 1px solid rgba(141, 236, 206, .45);
+  color: #8decce;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  opacity: 0;
+  transition: opacity .18s ease, transform .18s ease;
+  white-space: nowrap;
+}
+.wk-bm-toast.show { opacity: 1; transform: translate(-50%, -58%); }
+.wk-bm-toast.bad { color: #ffb38a; border-color: rgba(255, 179, 138, .5); }
+.wk-bm-toast.warn { color: #ffe07e; border-color: rgba(255, 224, 126, .5); }
+.wk-bm-toast.plain { color: #eaf7ff; border-color: rgba(205, 232, 255, .35); }
+
+.wk-bm-pad {
+  position: absolute;
+  left: clamp(12px, 2.4vw, 30px);
+  bottom: clamp(14px, 3vh, 30px);
+  display: grid;
+  grid-template-columns: repeat(3, 54px);
+  grid-template-rows: repeat(2, 54px);
+  gap: 7px;
+}
+.wk-bm-pad button {
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1px solid rgba(205, 232, 255, .26);
+  background: rgba(8, 21, 35, .8);
+  color: #eaf7ff;
+  font-size: 17px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 6px 18px rgba(2, 10, 20, .3);
+}
+.wk-bm-pad button:active, .wk-bm-pad button.on { background: rgba(60, 130, 170, .92); color: #fff; }
+.wk-bm-pad .wk-bm-up { grid-column: 2; grid-row: 1; }
+.wk-bm-pad .wk-bm-left { grid-column: 1; grid-row: 2; }
+.wk-bm-pad .wk-bm-down { grid-column: 2; grid-row: 2; }
+.wk-bm-pad .wk-bm-right { grid-column: 3; grid-row: 2; }
+.wk-bm-pad small { display: block; font-size: 9px; font-weight: 600; opacity: .65; margin-top: -6px; }
+
+.wk-bm-swing {
+  position: absolute;
+  right: clamp(14px, 3vw, 40px);
+  bottom: clamp(16px, 3.4vh, 36px);
+  width: clamp(96px, 11vw, 128px);
+  height: clamp(96px, 11vw, 128px);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .55);
+  background: radial-gradient(circle at 50% 28%, #ffe89a, #ffcb3f 62%, #e8a922);
+  color: #1b2532;
+  font-size: clamp(18px, 2vw, 24px);
+  font-weight: 900;
+  letter-spacing: .08em;
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 14px 34px rgba(255, 203, 63, .32), inset 0 -4px 0 rgba(120, 80, 0, .25);
+  transition: transform .08s ease, filter .08s ease;
+}
+.wk-bm-swing:active, .wk-bm-swing.on { transform: scale(.94); filter: brightness(1.08); }
+
+/* 扣球按钮（高位球起跳下压；也可按 K / Shift） */
+.wk-bm-smash {
+  position: absolute;
+  right: clamp(118px, 13.5vw, 186px);
+  bottom: clamp(34px, 6vh, 62px);
+  width: clamp(58px, 6.6vw, 72px);
+  height: clamp(58px, 6.6vw, 72px);
+  border-radius: 50%;
+  border: 2px solid rgba(255, 236, 200, .7);
+  background: radial-gradient(circle at 50% 26%, #ffb98a, #ff7b4a 62%, #d84b26);
+  color: #fff9f2;
+  font-size: clamp(14px, 1.5vw, 17px);
+  font-weight: 900;
+  letter-spacing: .04em;
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 10px 26px rgba(255, 123, 74, .36), inset 0 -3px 0 rgba(120, 30, 0, .28);
+  transition: transform .08s ease, filter .08s ease;
+}
+.wk-bm-smash small { display: block; font-size: 9px; font-weight: 700; opacity: .85; margin-top: -4px; }
+.wk-bm-smash:active, .wk-bm-smash.on { transform: scale(.93); filter: brightness(1.1); }
+
+.wk-bm-result, .wk-bm-pause {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  background: rgba(4, 14, 24, .55);
+  backdrop-filter: blur(3px);
+}
+.wk-bm-result[hidden], .wk-bm-pause[hidden] { display: none; }
+.wk-bm-card {
+  width: min(460px, 88vw);
+  padding: 26px 28px 22px;
+  border-radius: 20px;
+  background: linear-gradient(160deg, rgba(24, 59, 85, .97), rgba(10, 28, 48, .97));
+  border: 1px solid rgba(141, 236, 206, .32);
+  box-shadow: 0 24px 70px rgba(2, 10, 20, .6);
+  text-align: center;
+}
+.wk-bm-card h2 { margin: 0; font-size: 26px; color: #ffe7a6; letter-spacing: .05em; }
+.wk-bm-card p { margin: 10px 0 0; color: #cfe3f0; font-size: 14px; line-height: 1.7; }
+.wk-bm-card p strong { color: #ffd45c; font-size: 20px; }
+.wk-bm-card .wk-bm-actions { display: flex; justify-content: center; gap: 10px; margin-top: 18px; }
+.wk-bm-card button {
+  padding: 10px 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(205, 232, 255, .3);
+  background: rgba(24, 58, 86, .9);
+  color: #eaf7ff;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.wk-bm-card button.wk-bm-primary {
+  border-color: rgba(255, 212, 92, .6);
+  background: linear-gradient(180deg, #ffe07e, #ffcb3f);
+  color: #1b2532;
+}
+
+@media (max-width: 720px) {
+  .wk-bm-score { max-width: 46vw; padding: 8px 11px 7px; border-radius: 12px; }
+  .wk-bm-score b { font-size: 21px; }
+  .wk-bm-score small { font-size: 9px; line-height: 1.35; margin-top: 3px; }
+  .wk-bm-host { gap: 5px; }
+  .wk-bm-host button { padding: 6px 9px; font-size: 11px; border-radius: 9px; }
+  .wk-bm-tip { top: auto; bottom: 118px; max-width: 78vw; padding: 7px 12px; }
+  .wk-bm-tip strong { font-size: 13px; }
+  .wk-bm-pad { grid-template-columns: repeat(3, 46px); grid-template-rows: repeat(2, 46px); }
+  .wk-bm-smash { right: 104px; bottom: 44px; width: 52px; height: 52px; font-size: 13px; }
+  .wk-bm-smash small { display: none; }
+  .wk-bm-host button span.wk-bm-long { display: none; }
+}
+
+/* 对战进行中：隐藏校园漫游 HUD（地点栏、工具栏、小地图、摇杆、车辆、提示条、天气切换），
+   只保留 3D 画面与羽毛球比赛自己的 HUD，退出比赛后由 start/stop 自动恢复。 */
+body.wk-bm-on .walk-hud,
+body.wk-bm-on .environment-switch { display: none !important; }

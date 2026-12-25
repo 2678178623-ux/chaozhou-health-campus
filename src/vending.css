@@ -1,0 +1,144 @@
+/* The cabinet's jade enamel and citrus mark continue into the shop. */
+dialog.cv-dialog {
+  --cv-green:#0e5c4d;
+  --cv-gap:18px;
+  --cv-pad:24px;
+  --cv-picture:116px;
+  --cv-card:12px;
+  width:min(720px,calc(100vw - 24px));
+  max-width:calc(100vw - 24px);
+  max-height:calc(100dvh - 24px);
+  padding:0;
+  border:1px solid #fff9;
+  border-radius:24px;
+  color:#1a433b;
+  background:#fbfaf3;
+  box-shadow:0 22px 90px #001f284d;
+  overflow:auto;
+  overscroll-behavior:contain;
+  container:cv-shop / inline-size;
+}
+.cv-dialog::backdrop { background:#0b273972; backdrop-filter:blur(6px) }
+.cv-dialog button { touch-action:manipulation; padding:0; transition:background .18s, border-color .18s, transform .18s }
+.cv-dialog button:focus-visible { outline:3px solid #db8d26; outline-offset:2px }
+.cv-dialog button:active:not(:disabled) { transform:translateY(1px) }
+.cv-body { display:grid; gap:var(--cv-gap); padding:0 var(--cv-pad) var(--cv-gap) }
+.cv-header,.cv-brand,.cv-wallet,.cv-checkout,.cv-inventory { display:flex; align-items:center }
+.cv-header {
+  margin:0 calc(0px - var(--cv-pad));
+  padding:var(--cv-gap) var(--cv-pad);
+  gap:14px;
+  color:white;
+  background:radial-gradient(ellipse at 15% -85%,#368a70,transparent 64%),var(--cv-green);
+}
+.cv-brand { gap:12px; margin-right:auto }
+.cv-brand i { width:29px; height:29px; background:#ffbf46; border-radius:50%; position:relative; margin-top:6px }
+.cv-brand i::before {
+  content:""; position:absolute; right:0; top:-8px;
+  width:15px; height:8px; background:#a1e6a2;
+  border-radius:100% 0; transform:rotate(-8deg);
+}
+.cv-brand small { display:block; font-size:11px; color:#c2e7d8; letter-spacing:.15em }
+.cv-brand h2 { margin:2px 0 0; font-size:21px; letter-spacing:.04em; font-weight:650 }
+.cv-wallet { font-size:12px; gap:5px; color:#fff; white-space:nowrap }
+.cv-wallet strong { font-size:26px; color:#ffda85; font-variant-numeric:tabular-nums }
+.cv-wallet span { color:#c2e7d8 }
+.cv-close { display:grid; flex:none; place-items:center; width:40px; height:40px; color:white; background:#ffffff1c; border-radius:50% }
+.cv-close:hover { background:#ffffff35 }
+.cv-shelf { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px }
+.cv-shelf button {
+  position:relative; background:white; border:2px solid #e4e9df; border-radius:15px;
+  text-align:left; display:grid; align-items:center; gap:4px 0;
+  grid-template-columns:1fr auto; padding:5px 5px var(--cv-card);
+}
+.cv-shelf button:hover { border-color:#9abea7 }
+.cv-shelf button[aria-pressed=true] { border-color:var(--cv-green); box-shadow:0 4px 14px #13513a12 }
+.cv-shelf button[aria-pressed=true]::after {
+  content:"✓"; position:absolute; top:9px; right:9px; width:21px; height:21px;
+  border-radius:50%; background:var(--cv-green); color:white; font:bold 14px/21px system-ui; text-align:center;
+}
+.cv-art {
+  grid-column:1 / -1; display:grid; place-items:center; height:var(--cv-picture); margin-bottom:5px;
+  border-radius:9px; background:radial-gradient(ellipse at 50% 97%,#fff9,transparent 65%),var(--cv-tint);
+}
+.cv-product { display:block; height:calc(var(--cv-picture) * .84); max-width:90%; filter:drop-shadow(0 5px 3px #153a3926) }
+.cv-shelf button[aria-pressed=true] .cv-product { transform:rotate(-6deg) }
+.cv-shelf strong { grid-column:1 / -1; margin-left:6px; font-size:15px; font-weight:650 }
+.cv-size { margin-left:6px; font-size:11px; color:#637875; white-space:nowrap }
+.cv-price { margin-right:6px; font-size:14px; font-weight:700; color:var(--cv-green); white-space:nowrap }
+.cv-checkout { gap:14px; padding:11px; border-radius:15px; background:#e4eee6; color:#164e41 }
+.cv-chute {
+  flex:none; display:grid; place-items:center; width:58px; height:49px; overflow:hidden;
+  background:linear-gradient(#0e2f2e,#2d5953); border-radius:9px;
+  box-shadow:inset 0 4px 6px #041e2099; border-bottom:3px solid #6eaea1;
+}
+.cv-chute:empty::before { content:"取货口"; color:#c5dfd9; font-size:11px }
+.cv-chute .cv-product { height:39px; animation:cv-drop .62s ease-out both }
+@keyframes cv-drop {
+  0% { transform:translateY(-52px) rotate(-24deg) }
+  55% { transform:translateY(5px) rotate(9deg) }
+  75% { transform:translateY(-5px) rotate(-6deg) }
+  100% { transform:translateY(2px) rotate(-3deg) }
+}
+.cv-message { flex:1; font-size:14px; line-height:1.5; font-weight:600 }
+.cv-checkout .cv-buy {
+  flex:none; min-height:45px; padding:0 18px; border-radius:11px;
+  white-space:nowrap; font-size:15px; font-weight:650; color:white; background:var(--cv-green);
+}
+.cv-buy:enabled:hover { background:#074435 }
+.cv-buy:disabled { background:#627d72; opacity:.76 }
+.cv-inventory { gap:14px; font-size:13px; line-height:1.6 }
+.cv-stock { flex:1; color:#436258 }
+.cv-inventory strong { font-size:14px }
+.cv-inventory .cv-reset { color:#256458; text-decoration:underline; text-underline-offset:4px; min-height:36px }
+#cv-note { margin:calc(0px - var(--cv-gap) * .65) 0 0; font-size:11px; color:#6c7e75 }
+@media(max-height:520px) {
+  dialog.cv-dialog { --cv-pad:14px; --cv-gap:7px; --cv-card:6px; --cv-picture:clamp(46px,calc(100dvh - 316px),92px) }
+}
+.experience[data-forced-landscape=true] dialog.cv-dialog {
+  width:min(720px,calc(var(--landscape-width) - 24px));
+  max-height:calc(var(--landscape-height) - 24px);
+  --cv-pad:14px;
+  --cv-gap:7px;
+  --cv-card:6px;
+  --cv-picture:clamp(46px,calc(var(--landscape-height) - 316px),92px);
+}
+@container cv-shop (max-width:620px) {
+  .cv-body { --cv-pad:12px; --cv-gap:10px }
+  .cv-header,.cv-brand,.cv-checkout,.cv-inventory { gap:8px }
+  .cv-brand h2 { font-size:16px }
+  .cv-brand small { font-size:10px }
+  .cv-brand i { width:22px; height:22px }
+  .cv-wallet strong { font-size:21px }
+  .cv-shelf { gap:7px }
+  .cv-shelf strong,.cv-size { margin-left:3px }
+  .cv-price { margin-right:3px; font-size:13px }
+  .cv-shelf strong { font-size:13px }
+  .cv-checkout { padding:7px }
+  .cv-checkout .cv-buy { padding:0 10px; font-size:13px }
+  .cv-message,.cv-inventory { font-size:12px }
+}
+@container cv-shop (max-width:510px) {
+  .cv-body { --cv-picture:81px; --cv-card:8px }
+  .cv-shelf { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .cv-wallet span { display:none }
+  .cv-wallet { font-size:11px }
+  .cv-brand h2 { font-size:15px; letter-spacing:0 }
+  .cv-close { width:35px; height:35px }
+  .cv-chute { width:44px; height:42px }
+  .cv-chute:empty::before { font-size:10px }
+  .cv-checkout .cv-buy { min-height:42px; padding:0 8px }
+  .cv-inventory strong { font-size:13px }
+}
+@container cv-shop (max-width:322px) {
+  .cv-brand i { display:none }
+  .cv-body { --cv-pad:8px; --cv-picture:68px }
+  .cv-brand h2 { font-size:14px }
+  .cv-header { gap:4px }
+}
+@media(max-height:355px) and (min-width:535px),(max-width:355px) and (min-height:535px){
+  .experience[data-navigation=walk] .cv-body { --cv-gap:5px; --cv-card:4px }
+  .cv-checkout { padding:5px }
+  .cv-shelf button { row-gap:2px }
+  .cv-inventory .cv-reset { min-height:28px }
+}
