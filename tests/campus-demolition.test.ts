@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { createCampusDemolition } from '../src/campus-demolition';
+import { createCampusDemolition, structureDurability, weaponDamage } from '../src/campus-demolition';
+
+const rocketHitsToCollapse = Math.ceil(structureDurability / weaponDamage.rocket);
+const gatlingHitsToCollapse = Math.ceil(structureDurability / weaponDamage.gatling);
 
 function targetAt(x: number) {
   const group = new THREE.Group();
@@ -41,8 +44,88 @@ describe('campus demolition mode', () => {
     landShot(game);
     expect(game.state).toMatchObject({ hits: 1, buildingsDamaged: 1, buildingsDestroyed: 0, shotsInFlight: 0 });
     expect(game.group.getObjectByName('campus-demolition-smoke')).toBeDefined();
-    expect(game.group.getObjectByName('campus-demolition-debris')).toBeDefined();
+    const debris = game.group.getObjectByName('campus-demolition-debris') as THREE.Mesh;
+    expect(debris).toBeDefined();
+    expect(Math.max(debris.scale.x, debris.scale.y, debris.scale.z)).toBeLessThan(.7);
     expect(building.visible).toBe(true);
+    game.dispose();
+  });
+
+  it('shows damage on the building itself before collapsing', () => {
+    // 火箭需要多发命中、加特林需要长时间扫射才能炸毁，避免几秒内就把整栋楼抹掉。
+    expect(rocketHitsToCollapse).toBeGreaterThanOrEqual(7);
+    expect(gatlingHitsToCollapse).toBeGreaterThanOrEqual(60);
+    expect(rocketHitsToCollapse).toBeLessThanOrEqual(12);
+
+    const building = targetAt(12);
+    const original = (building.children[0] as THREE.Mesh).material as THREE.MeshStandardMaterial;
+    const originalColor = original.color.clone();
+    const game = createCampusDemolition([{ id: 'teaching', name: '教学楼', group: building }], false);
+    game.start();
+
+    landShot(game);
+    const mesh = building.children[0] as THREE.Mesh;
+    const damaged = mesh.material as THREE.MeshStandardMaterial;
+    expect(damaged).not.toBe(original);
+    const brightness = (material: THREE.MeshStandardMaterial) => material.color.r + material.color.g + material.color.b;
+    expect(brightness(damaged)).toBeLessThan(brightness(original) - .02);
+    expect(game.state.message).toContain('结构受损 14%');
+    expect(game.group.getObjectByName('campus-damage-scorch')).toBeDefined();
+    expect(game.group.getObjectByName('campus-damage-breach')).toBeDefined();
+    expect(game.group.getObjectByName('campus-damage-breach-rim')).toBeDefined();
+    expect(game.group.getObjectByName('campus-damage-cracks')).toBeDefined();
+    expect(game.group.getObjectByName('campus-damage-spall')).toBeDefined();
+
+    // 三发火箭之后楼体仍然立着，没有被过快炸毁。
+    landShot(game);
+    landShot(game);
+    expect(game.state).toMatchObject({ hits: 3, buildingsDamaged: 1, buildingsDestroyed: 0 });
+    expect(building.visible).toBe(true);
+
+    game.cancel();
+    expect(mesh.material).toBe(original);
+    expect(original.color.getHex()).toBe(originalColor.getHex());
+    expect(game.group.getObjectByName('campus-damage-breach')).toBeUndefined();
+    game.dispose();
+  });
+
+  it('escalates through damaged stages with sustained smoke plumes', () => {
+    const building = targetAt(12);
+    const game = createCampusDemolition([{ id: 'teaching', name: '教学楼', group: building }], false);
+    game.start();
+    for (let hit = 0; hit < 4; hit++) landShot(game);
+    expect(game.state.message).toMatch(/结构受损 56% · 受损/);
+    const smokeCount = () => {
+      let count = 0;
+      game.group.traverse(object => { if (object.name === 'campus-damage-smoke') count++; });
+      return count;
+    };
+    const before = smokeCount();
+    for (let step = 0; step < 20; step++) game.update(.1);
+    expect(smokeCount()).toBeGreaterThan(before);
+    game.dispose();
+  });
+
+  it('credits hits on deeply nested building meshes to the right building', () => {
+    const building = new THREE.Group();
+    building.name = '教学楼';
+    const leafMaterial = new THREE.MeshStandardMaterial({ color: '#ccbba0' });
+    const leaf = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 4), leafMaterial);
+    leaf.position.set(12, 4, 0);
+    const innerGroup = new THREE.Group();
+    innerGroup.add(leaf);
+    const middleGroup = new THREE.Group();
+    middleGroup.add(innerGroup);
+    building.add(middleGroup);
+    building.updateMatrixWorld(true);
+    const game = createCampusDemolition([{ id: 'teaching', name: '教学楼', group: building }], false);
+    game.start();
+    expect(game.fire(new THREE.Vector3(0, 4, 0), new THREE.Vector3(1, 0, 0))).toBe(true);
+    for (let i = 0; i < 40 && game.state.shotsInFlight > 0; i++) game.update(.1);
+    expect(game.state).toMatchObject({ hits: 1, buildingsDamaged: 1, lastTarget: '教学楼' });
+    expect(leaf.material).not.toBe(leafMaterial);
+    expect((leaf.material as THREE.MeshStandardMaterial).color.r).toBeLessThan(.8);
+    expect(game.group.getObjectByName('campus-damage-breach')).toBeDefined();
     game.dispose();
   });
 
@@ -164,14 +247,14 @@ describe('campus demolition mode', () => {
     const game = createCampusDemolition([{ id: 'teaching', name: '教学楼', group: building, collapseGroups: [indoor] }], true);
     game.start();
 
-    landShot(game);
-    landShot(game);
-    landShot(game);
-    expect(game.state).toMatchObject({ hits: 3, buildingsDamaged: 1, buildingsDestroyed: 1, destroyedBuildingIds: ['teaching'] });
+    for (let hit = 0; hit < rocketHitsToCollapse; hit++) landShot(game);
+    expect(game.state).toMatchObject({ hits: rocketHitsToCollapse, buildingsDamaged: 1, buildingsDestroyed: 1, destroyedBuildingIds: ['teaching'] });
     expect(building.visible).toBe(false);
     expect(indoor.visible).toBe(false);
     expect(game.group.getObjectByName('campus-demolition-rubble')).toBeDefined();
-    expect(game.group.getObjectByName('campus-demolition-fracture')).toBeDefined();
+    const fracture = game.group.getObjectByName('campus-demolition-fracture') as THREE.Mesh;
+    expect(fracture).toBeDefined();
+    expect(Math.max(fracture.scale.x, fracture.scale.y, fracture.scale.z)).toBeLessThan(3);
 
     game.cancel();
     expect(building.visible).toBe(true);
@@ -185,7 +268,7 @@ describe('campus demolition mode', () => {
     const building = targetAt(12);
     const game = createCampusDemolition([{ id: 'teaching', name: '教学楼', group: building }], false);
     game.start();
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < rocketHitsToCollapse; round++) {
       let fired = game.fire(new THREE.Vector3(0, 4, 0), new THREE.Vector3(1, 0, 0));
       for (let wait = 0; !fired && wait < 10; wait++) {
         game.update(.12);
@@ -252,16 +335,16 @@ describe('free weapons without selecting a mode', () => {
     game.dispose();
   });
 
-  it('collapses a building after three free-carry rockets and restores it when holstered', () => {
+  it('collapses a building after sustained free-carry rocket fire and restores it when holstered', () => {
     const building = targetAt(12);
     const game = createCampusDemolition([{ id: 'teaching', name: '教学楼', group: building }], false);
     game.arm('rocket');
-    for (let round = 0; round < 3; round++) {
+    for (let round = 0; round < rocketHitsToCollapse; round++) {
       for (let i = 0; i < 4; i++) game.update(.2);
       expect(game.fire(new THREE.Vector3(0, 4, 0), new THREE.Vector3(1, 0, 0))).toBe(true);
       for (let i = 0; i < 40 && game.state.shotsInFlight > 0; i++) game.update(.1);
     }
-    expect(game.state).toMatchObject({ active: false, freeCarry: true, hits: 3, buildingsDamaged: 1, buildingsDestroyed: 1 });
+    expect(game.state).toMatchObject({ active: false, freeCarry: true, hits: rocketHitsToCollapse, buildingsDamaged: 1, buildingsDestroyed: 1 });
     expect(game.state.destroyedBuildingIds).toEqual(['teaching']);
     expect(building.visible).toBe(false);
     expect(game.group.getObjectByName('campus-demolition-rubble')).toBeDefined();

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import type { Point3 } from './types';
 import { createMascot, castMascotIds } from './mascot';
 import { removeTrafficAgent, trafficAvoidanceSpeed, upsertTrafficAgent } from './traffic-awareness';
+import { campusCollisionWorld } from './campus-colliders';
+import { resolveAgainstCircles, trafficAgentCircles } from './actor-collision';
 
 export interface WalkingRoute { id: string; kind: string; width: number; points: Point3[] }
 export type PedestrianWeapon = 'rocket' | 'gatling';
@@ -60,6 +62,7 @@ export function createPedestrians(routes: WalkingRoute[], mobile: boolean, reduc
   let disposed = false;
   let lastElapsed: number | null = null;
   const hitRay = new THREE.Raycaster();
+  const collision = campusCollisionWorld();
   function publish(walker: (typeof walkers)[number]) {
     upsertTrafficAgent({
       id: `pedestrian-${walker.group.uuid}`,
@@ -80,6 +83,7 @@ export function createPedestrians(routes: WalkingRoute[], mobile: boolean, reduc
     // Large/backward time jumps come from tests or a reset; preserve the old
     // deterministic absolute-time sampling instead of integrating a huge step.
     const seek = frameDt <= 0 || frameDt > .2;
+    const circles = trafficAgentCircles();
     walkers.forEach((walker) => {
       const downAtStart = walker.downTime > 0;
       if (seek) {
@@ -130,7 +134,10 @@ export function createPedestrians(routes: WalkingRoute[], mobile: boolean, reduc
       const baseX = walk.position[0] + Math.cos(walk.heading) * walker.lane;
       const baseZ = walk.position[2] - Math.sin(walk.heading) * walker.lane;
       const fall = walker.downTime > 0 ? (walker.downTime > .55 ? 1 : THREE.MathUtils.clamp(walker.downTime / .55, 0, 1)) : 0;
-      walker.group.position.set(baseX + walker.offset.x, walker.baseY + fall * .2, baseZ + walker.offset.z);
+      // Keep every walker out of building shells, props and other road users.
+      const solid = collision.resolveCircle(baseX + walker.offset.x, baseZ + walker.offset.z, .36, undefined, 2);
+      const settled = resolveAgainstCircles(solid.x, solid.z, .36, circles, `pedestrian-${walker.group.uuid}`);
+      walker.group.position.set(settled.x, walker.baseY + fall * .2, settled.z);
       walker.group.rotation.set(fall * Math.PI * .5, walk.heading, 0);
       walker.mascot.animate(elapsed * .36, !reducedMotion && !downAtStart && walker.currentSpeed > .08);
       publish(walker);

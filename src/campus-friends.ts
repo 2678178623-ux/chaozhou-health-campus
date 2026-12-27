@@ -1,6 +1,8 @@
 import * as T from 'three';
+import type { CombatEvent } from './combat-types';
 import { createMascot, type MascotId } from './mascot';
 import { walkPlaces } from './walk-places';
+import { campusCollisionWorld } from './campus-colliders';
 
 /** 校园好友社交：与参考视频同款的「名人卡 + 5 颗好感红心 + 送份礼物」互动。 */
 export const friendGifts = [
@@ -125,6 +127,13 @@ export type FriendCombatResult = {
   hits: number;
   source: 'punch' | 'rocket' | 'gatling';
   distance?: number;
+  hp: number;
+  maxHp: number;
+  damage: number;
+  /** 仅当这一击把对方打倒时为 true。 */
+  knockedDown: boolean;
+  x: number;
+  z: number;
 };
 
 function fill(text: string) { return text.replace(/\{me\}/g, '同学'); }
@@ -187,6 +196,8 @@ export function createCampusFriends(ground: (x: number, z: number) => number, re
       e.downedFor = Math.max(0, e.downedFor - dt);
       e.root.position.x += e.knockbackX * dt;
       e.root.position.z += e.knockbackZ * dt;
+      const fixed = campusCollisionWorld().resolveCircle(e.root.position.x, e.root.position.z, .42, undefined, 2);
+      e.root.position.x = fixed.x; e.root.position.z = fixed.z;
       const drag = Math.exp(-dt * 3.8);
       e.knockbackX *= drag;
       e.knockbackZ *= drag;
@@ -208,6 +219,8 @@ export function createCampusFriends(ground: (x: number, z: number) => number, re
     e.hitFlash = Math.max(0, e.hitFlash - dt);
     e.root.position.x += e.knockbackX * dt;
     e.root.position.z += e.knockbackZ * dt;
+    const fixed = campusCollisionWorld().resolveCircle(e.root.position.x, e.root.position.z, .42, undefined, 2);
+    e.root.position.x = fixed.x; e.root.position.z = fixed.z;
     const drag = Math.exp(-dt * 7);
     e.knockbackX *= drag;
     e.knockbackZ *= drag;
@@ -218,14 +231,29 @@ export function createCampusFriends(ground: (x: number, z: number) => number, re
     return false;
   }
 
+  const combatEvents: CombatEvent[] = [];
+  function recordCombat(e: Entry, result: FriendCombatResult): FriendCombatResult {
+    combatEvents.push({
+      id: result.id, name: result.name, role: 'friend', roleLabel: e.def.club,
+      source: result.source === 'punch' ? 'fist' : result.source,
+      damage: result.damage, hp: result.hp, maxHp: result.maxHp,
+      downed: result.downed, knockedDown: result.knockedDown, x: result.x, z: result.z,
+      ...(result.distance === undefined ? {} : { distance: result.distance }),
+    });
+    if (combatEvents.length > 24) combatEvents.shift();
+    return result;
+  }
+
   function applyCombatHit(e: Entry, source: FriendCombatResult['source'], impulse: T.Vector3): FriendCombatResult {
     if (e.downedFor > 0) {
       e.knockbackX += impulse.x * .45;
       e.knockbackZ += impulse.z * .45;
       e.downedFor = Math.max(e.downedFor, 1.1);
-      return { id: e.def.id, name: e.def.name, downed: true, hits: e.combatHits, source };
+      return { id: e.def.id, name: e.def.name, downed: true, hits: e.combatHits, source,
+        hp: 0, maxHp: 3, damage: 0, knockedDown: false, x: e.root.position.x, z: e.root.position.z };
     }
-    e.combatHits += source === 'rocket' ? 3 : 1;
+    const damage = source === 'rocket' ? 3 : 1;
+    e.combatHits += damage;
     e.cheer = 0;
     e.hitFlash = .24;
     e.knockbackX += impulse.x;
@@ -239,32 +267,44 @@ export function createCampusFriends(ground: (x: number, z: number) => number, re
       e.knockbackZ += impulse.z * .8;
       e.root.position.y = ground(e.root.position.x, e.root.position.z) + .56;
     }
-    return { id: e.def.id, name: e.def.name, downed, hits: e.combatHits, source };
+    return { id: e.def.id, name: e.def.name, downed, hits: e.combatHits, source,
+      hp: Math.max(0, 3 - e.combatHits), maxHp: 3, damage, knockedDown: downed,
+      x: e.root.position.x, z: e.root.position.z };
   }
 
-  /** A direct ray hit staggers the nearest friend; rocket impacts knock them down immediately. */
-  function hitByWeapon(origin: T.Vector3, direction: T.Vector3, weapon: 'rocket' | 'gatling', maxDistance = 160): FriendCombatResult | null {
+  function raycastWeapon(origin: T.Vector3, direction: T.Vector3, maxDistance: number) {
     if (!group.visible) return null;
     const ray = new T.Raycaster(origin, direction.clone().normalize(), 0, maxDistance);
-    const candidates = entries.filter(e => e.root.visible).map(e => e.root);
+    const candidates = entries.filter(e => e.root.visible && e.downedFor <= 0).map(e => e.root);
+    if (!candidates.length) return null;
     const hit = ray.intersectObjects(candidates, true)[0];
     if (!hit) return null;
     let root: T.Object3D | null = hit.object;
     while (root && !entries.some(e => e.root === root)) root = root.parent;
     const entry = root ? entries.find(e => e.root === root) : undefined;
-    if (!entry) return null;
-    const impulse = direction.clone().normalize().multiplyScalar(weapon === 'rocket' ? 7.6 : 2.4);
-    return { ...applyCombatHit(entry, weapon, impulse), distance: hit.distance };
+    return entry ? { entry, distance: hit.distance } : null;
   }
 
-  /** Punches the nearest classmate within arm's reach and in front of the player. */
-  function punch(playerX: number, playerZ: number, heading: number): FriendCombatResult | null {
+  /** 只探测武器射线是否命中好友，不触发受击，用于与人群目标比较远近。 */
+  function weaponHitDistance(origin: T.Vector3, direction: T.Vector3, maxDistance = 160): number | null {
+    return raycastWeapon(origin, direction, maxDistance)?.distance ?? null;
+  }
+
+  /** A direct ray hit staggers the nearest friend; rocket impacts knock them down immediately. */
+  function hitByWeapon(origin: T.Vector3, direction: T.Vector3, weapon: 'rocket' | 'gatling', maxDistance = 160): FriendCombatResult | null {
+    const found = raycastWeapon(origin, direction, maxDistance);
+    if (!found) return null;
+    const impulse = direction.clone().normalize().multiplyScalar(weapon === 'rocket' ? 7.6 : 2.4);
+    return recordCombat(found.entry, { ...applyCombatHit(found.entry, weapon, impulse), distance: found.distance });
+  }
+
+  function findPunchTarget(playerX: number, playerZ: number, heading: number) {
     if (!group.visible) return null;
     const forwardX = Math.sin(heading), forwardZ = Math.cos(heading);
     let nearest: Entry | null = null;
     let nearestDistance = Infinity;
     for (const e of entries) {
-      if (!e.root.visible) continue;
+      if (!e.root.visible || e.downedFor > 0) continue;
       const dx = e.root.position.x - playerX, dz = e.root.position.z - playerZ;
       const distance = Math.hypot(dx, dz);
       const forward = dx * forwardX + dz * forwardZ;
@@ -274,9 +314,21 @@ export function createCampusFriends(ground: (x: number, z: number) => number, re
         nearestDistance = distance;
       }
     }
-    if (!nearest) return null;
+    return nearest ? { entry: nearest, distance: nearestDistance } : null;
+  }
+
+  /** 只探测拳头范围内最近的好友，不触发受击。 */
+  function punchDistance(playerX: number, playerZ: number, heading: number): number | null {
+    return findPunchTarget(playerX, playerZ, heading)?.distance ?? null;
+  }
+
+  /** Punches the nearest classmate within arm's reach and in front of the player. */
+  function punch(playerX: number, playerZ: number, heading: number): FriendCombatResult | null {
+    const found = findPunchTarget(playerX, playerZ, heading);
+    if (!found) return null;
+    const forwardX = Math.sin(heading), forwardZ = Math.cos(heading);
     const impulse = new T.Vector3(forwardX, 0, forwardZ).multiplyScalar(1.15);
-    return applyCombatHit(nearest, 'punch', impulse);
+    return recordCombat(found.entry, applyCombatHit(found.entry, 'punch', impulse));
   }
 
   /** 每帧更新：待机呼吸、回头看向玩家、被送礼后挥手蹦跳；返回身边最近的可交谈好友。 */
@@ -357,10 +409,13 @@ export function createCampusFriends(ground: (x: number, z: number) => number, re
   function picked(ray: T.Raycaster) { return group.visible && ray.intersectObject(group, true).length > 0; }
   /** 挑战期间临时隐藏某个好友（如宿舍加特林扫射时让出外卖架旁的站位）。 */
   function setHidden(id: string, hidden: boolean) { const e = find(id); if (e) e.root.visible = !hidden; }
-  function reset() { for (const e of entries) { e.cheer = 0; e.combatHits = 0; e.downedFor = 0; e.knockbackX = e.knockbackZ = 0; e.fallX = e.fallZ = 0; e.arm.rotation.set(0, 0, e.armRest); e.root.position.set(e.x, e.baseY, e.z); e.root.rotation.set(0, e.home, 0); e.model.group.position.y = .18; } }
+  function reset() { combatEvents.length = 0; for (const e of entries) { e.cheer = 0; e.combatHits = 0; e.downedFor = 0; e.knockbackX = e.knockbackZ = 0; e.fallX = e.fallZ = 0; e.hitFlash = 0; e.arm.rotation.set(0, 0, e.armRest); e.root.position.set(e.x, e.baseY, e.z); e.root.rotation.set(0, e.home, 0); e.model.group.position.y = .18; } }
 
   return {
     group, update, chat, give, get, list, picked, setHidden, reset, hitByWeapon, punch,
+    weaponHitDistance, punchDistance,
+    /** 取出自上次清空以来的好友受击事件，供 HUD 与好友 / 人群统一反馈。 */
+    drainEvents() { return combatEvents.splice(0, combatEvents.length); },
     /** 附近好友站位，供测试与地图标注使用。 */
     spots: () => entries.map(e => ({ id: e.def.id, name: e.def.name, x: e.x, z: e.z })),
     dispose() { for (const e of entries) e.model.dispose(); group.clear(); },

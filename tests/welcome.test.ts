@@ -60,6 +60,36 @@ describe('student welcome stands', () => {
     }
   });
 
+  it('raises and swings a greeting arm when visitors approach or greet back', () => {
+    const { group, update, dispose } = createWelcome(false);
+    const stall = group.getObjectByName('welcome-main-gate')!;
+    const greeters = ['welcome-senior-girl', 'welcome-senior-boy', 'welcome-mascot-volunteer']
+      .map(name => stall.getObjectByName(name)!);
+    const armOf = (pivot: THREE.Object3D) => pivot.getObjectByName('right-arm')!;
+    const far = new THREE.Vector3(100, 2.2, 100);
+
+    update(1, far);
+    for (const pivot of greeters) expect(armOf(pivot).rotation.z).toBeCloseTo(0);
+
+    // 靠近时轮值挥手：右臂明显抬到头侧（> 1.5 rad），并在挥动中来回摆动。
+    const samples: number[] = [];
+    for (let i = 0; i < 20; i++) {
+      update(1 + i * .08, approaches[0].camera);
+      samples.push(Math.max(...greeters.map(pivot => armOf(pivot).rotation.z)));
+    }
+    expect(Math.max(...samples)).toBeGreaterThan(1.5);
+    expect(Math.max(...samples) - Math.min(...samples)).toBeGreaterThan(.15);
+
+    // 玩家主动打招呼时，三位志愿者一起抬臂回应。
+    update(1, approaches[0].camera, true);
+    for (const pivot of greeters) expect(armOf(pivot).rotation.z).toBeGreaterThan(1.4);
+
+    // 走远后手臂回到自然下垂，不残留 NaN 或抬起姿态。
+    update(2, far);
+    for (const pivot of greeters) expect(armOf(pivot).rotation.z).toBeCloseTo(0);
+    dispose();
+  });
+
   it('releases shared instance resources and sign geometry only once', () => {
     const { group, update, dispose } = createWelcome(false);
     const equipment = group.getObjectByName('welcome-equipment') as THREE.InstancedMesh<THREE.BufferGeometry, THREE.Material>;

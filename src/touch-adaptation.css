@@ -1,0 +1,121 @@
+/* 跨端适配加固：安全区、触摸命中区、文本缩放与小屏约束。
+   放在全部功能样式之后加载，仅在窄屏 / 粗指针 / 强制横屏时生效，不改变桌面外观。 */
+
+:root {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+html, body {
+  overscroll-behavior: none;
+}
+button, a, summary, select, [role="button"] {
+  touch-action: manipulation;
+}
+dialog {
+  max-height: calc(100dvh - 2 * max(12px, env(safe-area-inset-top, 0px)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.experience {
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+}
+/* 刘海 / 灵动岛与底部手势条：关键可点区域向内让出安全区 */
+@media (max-width: 760px) {
+  .header {
+    top: calc(17px + var(--safe-top));
+    left: calc(18px + var(--safe-left));
+    right: calc(18px + var(--safe-right));
+  }
+  .view-switch {
+    top: calc(67px + var(--safe-top));
+  }
+  .tour-dock, .timebar {
+    margin-bottom: var(--safe-bottom);
+  }
+}
+
+/* 粗指针 / 触屏输入：加大独立操作按钮与工具按钮的命中区 */
+@media (pointer: coarse) {
+  .about-button { width: 40px; height: 40px; }
+  .mobile-close, .dialog-close, .tour-play, .tour-exit,
+  .shot-controls button, .aerial-tabs button, .filters button,
+  .character-start-button, .audio-mute-button {
+    min-width: 40px;
+    min-height: 40px;
+  }
+  .scene-tools { gap: 5px; }
+  .scene-tools .icon-button { width: 38px; height: 40px; }
+  .mobile-directory, .landscape-button { min-height: 44px; }
+  .navigation-bar button, .wk-vehicle .wk-vehicle-choice, .tour-start {
+    min-height: 40px;
+  }
+  .navigation-bar button { min-width: 40px; }
+  .audio-settings summary { min-width: 40px; min-height: 40px; }
+  .wk-place button, .wk-tools button,
+  .experience[data-navigation=walk] .header .environment-switch button {
+    min-height: 40px;
+    min-width: 40px;
+  }
+  .wk-time-fold, .wk-tabs button, .wk-q-foot button, .audio-settings input[type=range] {
+    min-height: 36px;
+  }
+  .wk-time-fold { min-width: 40px; }
+  .wk-pause { min-height: 40px; }
+  .wk-speeds { padding: 4px; }
+  .wk-speeds button { min-height: 32px; }
+  .wk-shortcuts { max-width: calc(100vw - 24px); overflow: hidden; text-overflow: ellipsis; }
+}
+/* 混合设备（触控笔记本）按最近一次实际输入动态隐藏键位提示 */
+[data-input="touch"] .desktop-hint,
+[data-input="touch"] kbd,
+[data-input="touch"] .wk-shortcuts b {
+  display: none;
+}
+
+/* 短屏与强制横屏：时序浮层按逻辑视口高度收敛，避免标题 / 折叠按钮被裁切 */
+@media (max-height: 500px) {
+  .wk-time { max-height: calc(100dvh - 120px); }
+  .wk-time-body { max-height: calc(100dvh - 186px); }
+}
+.experience[data-forced-landscape=true] .wk-time {
+  right: calc(12px + var(--landscape-right));
+  bottom: calc(72px + var(--landscape-bottom));
+  max-height: calc(var(--landscape-height) - 108px);
+}
+.experience[data-forced-landscape=true] .wk-time-body {
+  max-height: calc(var(--landscape-height) - 170px);
+}
+.experience[data-forced-landscape=true] dialog {
+  max-height: calc(var(--landscape-height) - 24px);
+}
+
+/* 大字号 / 系统字体放大时仍保持文字可读且不撑破按钮与卡片 */
+.brand strong, .tour-copy strong, .wk-place button, .wk-tools button,
+.character-start-panel h2, .character-choice strong, .wk-time strong {
+  overflow-wrap: anywhere;
+}
+.dialog-close, .detail-close, .wk-time-fold {
+  flex-shrink: 0;
+}
+
+/* 3D 失败后的恢复入口 */
+.retry-3d-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 9px 18px;
+  border-radius: 10px;
+  background: var(--green, #2c644e);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  touch-action: manipulation;
+  box-shadow: 0 4px 16px #1e3f2c24;
+}
+.retry-3d-button[hidden] { display: none; }
+.fallback-view > p { bottom: 56px; max-width: calc(100% - 32px); white-space: normal; text-align: center; }
+.retry-3d-button { position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 1; }

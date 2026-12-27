@@ -10,7 +10,7 @@ export function bindTimeSlider(input: HTMLInputElement, root: HTMLElement) {
     // The thumb centre travels between 11px insets (22px thumb in CSS).
     const offset = rotated ? event.clientY - rect.top : event.clientX - rect.left;
     const fraction = Math.max(0, Math.min(1, (offset - 11) / Math.max(1, length - 22)));
-    const min = Number(input.min), max = Number(input.max), step = Number(input.step) || .25;
+    const min = Number(input.min), max = Number(input.max), step = Number(input.step) || .01;
     const value = Math.max(min, Math.min(max, min + Math.round(fraction * (max - min) / step) * step));
     if (Number(input.value) === value) return;
     input.value = String(value);

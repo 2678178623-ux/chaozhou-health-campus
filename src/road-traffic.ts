@@ -6,6 +6,7 @@ import { createScooter } from './scooter';
 import { createCar } from './car';
 import type { VehicleKind } from './vehicles';
 import { removeTrafficAgent, trafficAvoidanceSpeed, upsertTrafficAgent } from './traffic-awareness';
+import { campusCollisionWorld } from './campus-colliders';
 
 /** Riders and drivers that keep the campus roads alive: bicycles, e-scooters and cars. */
 export type TrafficKind = VehicleKind;
@@ -104,6 +105,7 @@ export function createRoadTraffic(ground: (x: number, z: number) => number, redu
   const loops = trafficLoops();
   const plan = mobile ? mobilePlan : desktopPlan;
   const point = new T.Vector3(), tangent = new T.Vector3();
+  const collision = campusCollisionWorld();
 
   type Rider = {
     kind: TrafficKind; loop: Loop; s: number; speed: number; base: number; lane: number;
@@ -153,11 +155,21 @@ export function createRoadTraffic(ground: (x: number, z: number) => number, redu
     const len = Math.hypot(tangent.x, tangent.z) || 1;
     const tx = tangent.x / len, tz = tangent.z / len;
     // Right-hand traffic: offset to the right of the direction of travel.
-    const x = point.x - tz * r.lane, z = point.z + tx * r.lane;
+    let x = point.x - tz * r.lane, z = point.z + tx * r.lane;
     const heading = Math.atan2(tx, tz);
     const turn = Math.atan2(Math.sin(heading - r.heading), Math.cos(heading - r.heading));
     r.heading = heading;
     r.steer = T.MathUtils.damp(r.steer, T.MathUtils.clamp(dt > 0 ? turn / dt / 1.5 : 0, -1, 1), 5, dt);
+    // Sweep the body's own circles out of walls/props so a rider can never be
+    // pushed through a facade (the authored lanes are already clear of them).
+    const dims = trafficDimensions[r.kind];
+    const rad = dims.width / 2 + .06;
+    const reach = Math.max(0, dims.length / 2 - rad);
+    for (const sign of reach > 0 ? [-1, 1] : [0]) {
+      const cx = x + Math.sin(heading) * reach * sign, cz = z + Math.cos(heading) * reach * sign;
+      const fixed = collision.resolveCircle(cx, cz, rad, undefined, 2);
+      x += fixed.x - cx; z += fixed.z - cz;
+    }
     r.holder.position.set(x, ground(x, z), z);
     r.holder.rotation.set(0, heading, -r.steer * lean[r.kind] * (reducedMotion ? 0 : 1));
     r.vehicle.update(r.speed * dt, r.steer, r.braking, night);

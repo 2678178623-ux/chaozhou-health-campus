@@ -18,6 +18,7 @@ import { gymZoneAt } from './gym-interior';
 import { SECURITY_NOTICES } from './security-notice';
 import { CLASSROOMS, CLASSROOM_IDS, TOTAL_CLASSROOM_SEATS, TEACHING_HALL_STOP, teachingInteriorForStop, teachingZoneAt } from './teaching-info';
 import { dorm027Near, mountDorm027Overlay } from './dorm-027/embed';
+import type { CombatEvent } from './combat-types';
 import type { World } from './world';
 import './walk.css';
 import './vending.css';
@@ -34,13 +35,26 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
         <button data-action="exit-free" aria-label="返回沙盘">${icon('back')}<span>返回沙盘</span></button>
         <button data-walk="map" aria-label="当前位置，打开全校地图">${icon('pin')}<strong id="wk-location">牌楼校门</strong></button>
       </div>
+      <section class="wk-crowd wk-glass" aria-label="校园人流与课程表">
+        <header><strong id="wk-crowd-phase">午间下课</strong><span id="wk-crowd-clock">12:00</span></header>
+        <p class="wk-crowd-period" id="wk-crowd-period">下课 · 午餐高峰</p>
+        <div class="wk-crowd-meter" id="wk-crowd-meter" role="progressbar" aria-label="校园人流强度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="wk-crowd-fill"></i></div>
+        <div class="wk-crowd-counts"><span>人流 <b id="wk-crowd-active">0</b>/<b id="wk-crowd-target">0</b></span><span id="wk-crowd-roles">同学 0 · 行人 0 · 教职工 0</span></div>
+        <p class="wk-crowd-summary" id="wk-crowd-summary"></p>
+        <div class="wk-crowd-nearby" id="wk-crowd-nearby" hidden>
+          <div class="wk-crowd-target"><strong id="wk-crowd-name"></strong><span id="wk-crowd-role"></span><small id="wk-crowd-dist"></small></div>
+          <div class="wk-crowd-hp" id="wk-crowd-hp" aria-hidden="true"></div>
+          <small class="wk-crowd-hint" id="wk-crowd-hint"></small>
+        </div>
+      </section>
+      <div class="wk-combat-pop" role="status" aria-live="assertive" hidden><strong id="wk-combat-damage"></strong><span><b id="wk-combat-name"></b><small id="wk-combat-detail"></small></span></div>
       <div class="wk-tools wk-glass">
         <button data-walk="view" title="切换视角 V">${icon('eye')}<strong id="wk-view">第一人称</strong></button>
         <button class="wk-cat-guide-button" data-walk="cats" title="猫咪图鉴" aria-label="打开猫咪图鉴">${icon('paw')}<span>猫咪</span></button>
-        <button data-walk="quests" title="校园挑战" aria-label="打开校园挑战">${icon('flag')}</button>
+        <button class="wk-games-button" data-walk="quests" title="校园挑战与小游戏" aria-label="打开校园挑战与小游戏">${icon('flag')}<span>游戏</span></button>
         <button data-walk="photo" title="拍照留念" aria-label="拍照留念">${icon('camera')}</button>
         <button class="wk-weapon-toggle" data-walk="toggle-free-weapon" title="直接拔出两把武器 B" aria-label="拔出武器" aria-pressed="false" aria-keyshortcuts="B">${icon('flag')}<span id="wk-weapon-label">拔出武器</span><kbd>B</kbd></button>
-        <button class="wk-punch" data-walk="punch" aria-keyshortcuts="P" title="挥拳攻击附近同学 P" hidden>挥拳<kbd>P</kbd></button>
+        <button class="wk-punch" data-walk="punch" aria-keyshortcuts="P" title="挥拳攻击附近同学 / 行人 / NPC（P）">挥拳<kbd>P</kbd></button>
         <button data-walk="help" title="操作说明" aria-label="操作说明">${icon('info')}</button>
       </div>
       <button class="wk-map" data-walk="map" aria-label="打开全校地图" title="全校地图 M" aria-keyshortcuts="M" aria-haspopup="dialog"><canvas id="walk-map" width="320" height="320"></canvas><span class="wk-map-label">${icon('map')}全校地图</span></button>
@@ -135,7 +149,7 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
           <button data-walk="select-demolition-weapon" data-weapon="gatling" aria-pressed="false">加特林 <kbd>2</kbd></button>
         </div>
         <div class="wk-demolition-stats"><span>命中 <b id="wk-demolition-hits">0</b></span><span>受损建筑 <b id="wk-demolition-damaged">0</b></span><span>已坍塌 <b id="wk-demolition-destroyed">0</b></span></div>
-        <footer><p id="wk-demolition-message">瞄准建筑，连续命中三次即可使楼体坍塌</p><button class="wk-demolition-exit" data-walk="cancel-quest">结束模式</button></footer>
+        <footer><p id="wk-demolition-message">按住鼠标左键或 J 连射 · 持续命中使楼体逐步破损直至坍塌</p><button class="wk-demolition-exit" data-walk="cancel-quest">结束模式</button></footer>
       </section>
       <div class="wk-demolition-crosshair" aria-hidden="true"><i></i></div>
       <div class="wk-weapon-scope" aria-hidden="true"><span class="wk-scope-lens"></span><i class="wk-scope-reticle"></i></div>
@@ -147,7 +161,7 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
           <button type="button" data-walk="select-free-weapon" data-weapon="gatling" aria-pressed="false">加特林 <kbd>2</kbd></button>
         </div>
         <div class="wk-free-weapon-foot">
-          <p id="wk-free-weapon-message">瞄准建筑按 J 或点开火按钮 · 三次命中使建筑坍塌</p>
+          <p id="wk-free-weapon-message">按住左键或 J 连射 · 持续命中使建筑逐步破损直至坍塌</p>
           <button type="button" class="wk-free-weapon-fire" data-walk="fire-free-weapon"><span>开火</span> <kbd>J</kbd></button>
           <button type="button" class="wk-free-weapon-holster" data-walk="holster-free-weapon">收起 <kbd>B</kbd></button>
         </div>
@@ -252,7 +266,9 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
       <p>在电脑上按 WASD 或方向键移动，按住 Shift 奔跑，空格跳跃。按住鼠标拖动可以绕着角色看，V 切换第一人称。</p>
       <p>手机用左侧摇杆移动，推到底奔跑。拖动画面转动镜头，轻点右侧箭头跳跃。</p>
       <p>按 F 或点右侧大按钮上车，再按一次下车；也可用 1 电动车、2 自行车、3 汽车，或点右上角载具胶囊来选择。步行时先选好再按 F 上车；骑行中按 1 / 2 / 3 或点胶囊会在原地平滑换车。W 前进，S 减速后倒车，A / D 转向，Shift 加速，空格刹车。手机用摇杆骑行，按住右侧刹车键停车。拖动可以环看，V 切换骑行视角。电动车和自行车会戴上头盔，汽车为敞篷驾驶位。</p>
-      <p>右上角旗帜按钮可以开始投篮、校园配送、百米冲刺、雪仗、校园破坏、「午饭追捕 × 会飞的小偷」、宿舍加特林或独立的「偷外卖者可以飞行」规则演示。按 B 或点工具栏的旗帜可随时直接拔出火箭发射器 / 加特林，不必先选择模式；1 / 2 切换武器，J 或开火按钮射击，再按 B 收起。自由持械只放弹道与命中特效，不会让建筑坍塌。</p>
+      <p>右上角旗帜按钮可以开始投篮、校园配送、百米冲刺、雪仗、校园破坏、「午饭追捕 × 会飞的小偷」、宿舍加特林或独立的「偷外卖者可以飞行」规则演示。按 B 或点工具栏的旗帜可随时直接拔出火箭发射器 / 加特林，不必先选择模式；1 / 2 切换武器，J 或开火按钮射击，再按 B 收起。自由持械只放弹道与命中特效，不会让建筑坍塌，但打中人群与好友仍会造成伤害、击退和倒地。</p>
+      <p>校园人流跟着上下课时间变化：早晨返校和午后返校时校门、宿舍到教学楼的人最多，上午和下午上课时校道安静下来，午间下课与傍晚下课食堂、宿舍、球场会迎来高峰，晚自习和深夜只剩零星人影。拖动顶部时间条即可看到左上角「校园人流」卡片上的时段、强度条与人数一起变化，人流路线、脚步快慢和停留聊天的人也会跟着切换。路上的人分同学、访客行人和老师、保安、食堂员工等教职工 NPC。</p>
+      <p>按 P 或点工具栏「挥拳」会朝面前挥拳：命中附近最近的同学、行人和 NPC 时造成伤害、闪白、后仰硬直与击退，连续命中 3 下（教职工 4 下）会把人打倒在地，几秒后自己起身回满血。按 B 拔出火箭发射器或加特林后按 J 开火也能打到他们：加特林单发伤害 1 并连续击退，火箭一发就能把站着的人直接炸倒。左上角卡片会显示最近目标的姓名、职业和血条，命中时准星附近会弹出伤害或「击倒」提示；安全起见，校园破坏挑战进行中不能挥拳（自由持械时按 P 会先收起武器再出拳）。</p>
       <p>投篮时站在发光的投篮圈里，虚线弧会随力度摆动；按 E 或点「投篮」在指针进入绿色区域时出手，落在金色小格就是完美空心球，篮网会晃、球会落地弹一下再回到手里。连续命中有连击记录，完美出手的金色光环和音效更明显。</p>
       <p>「午饭追捕 × 会飞的小偷」把中午的午饭追捕和「偷外卖者可以飞行」合并成一个玩法：送餐 → 偷餐 → 判定为偷外卖者 → 起飞 2.6m → 追捕。判定条件与飞行规则演示完全一致：只有「携带外卖 + 这份外卖是赃物」才获得飞行能力，合法订单骑手和没带外卖的同学不会飞。空中的小偷偷不走也抓不到，直接拔出火箭发射器或加特林把他打下来（稳定度 3 → 0 迫降），落地后靠近按 E 抓住。飞行活动区、矮围栏、外卖架目标圈与翅膀都会在场内显示。</p>
       <p>宿舍加特林会把你带到学生宿舍④外卖架前的射位，偷外卖的角色正拿着餐袋站在架旁。按住 J 或开火按钮连续扫射，拖动鼠标瞄准，鼠标轻点画面也可单发。命中时会有枪口火光、曳光、命中闪光、火花与碎纸屑，角色会后仰、挤压并泛光，头顶血条和左上角生命值同步下降，同时伴有命中音效与轻微镜头震动。生命归零后角色倒地、外卖追回，可点「再来一次」。</p>
@@ -275,7 +291,7 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
         <button data-quest="gatling">${icon('flag')}<strong>宿舍加特林</strong><small>加特林扫射偷外卖的角色 · 命中特效与受击反馈</small><span>前往学生宿舍④ · 按住 J 扫射</span></button>
         <button data-quest="flight">${icon('flag')}<strong>偷外卖者可以飞行</strong><small>判定决定飞行能力 · 起飞/空中移动/降落 · 活动边界与规则自检</small><span>前往学生宿舍④ · 空格起飞</span></button>
         <button data-quest="sprint">${icon('flag')}<strong>百米冲刺</strong><small>六个原创角色 · 100 米直道</small><span>按住 Shift 冲刺，手机可长按冲刺键</span></button>
-        <button data-quest="demolition">${icon('flag')}<strong>校园破坏模式</strong><small>肩载火箭 · 校舍坍塌与碎块物理</small><span>前往牌楼校门，连续命中建筑三次</span></button>
+        <button data-quest="demolition">${icon('flag')}<strong>校园破坏模式</strong><small>肩载火箭 · 校舍坍塌与碎块物理</small><span>前往牌楼校门，按住开火持续命中建筑</span></button>
         <button data-quest="kart">${icon('scooter')}<strong>卡丁车竞速</strong><small>3D 完整版 · 5 圈 6 车 · 加特林 / 火箭炮 / 雪球 / 侧推 / 拦截 · PIT</small><span>W 油门 · A/D 转向 · 空格手刹 · Shift 氮气</span></button>
         <button data-quest="badminton">${icon('flag')}<strong>羽毛球对战</strong><small>3D 完整版 · 左右 + 前后跑位 · 绿圈挥拍 · 先到 21 分</small><span>点击进入 3D 球场对战</span></button>
         <button data-quest="referee">${icon('flag')}<strong>非常公平公正的裁判</strong><small>完整版 · 11 人制世界杯小组赛 · 中国 vs 日本</small><span>空格吹哨，1-4 判罚，VAR 可推翻</span></button>
@@ -376,13 +392,24 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
   const mergeAltFill=get<HTMLElement>('#wk-merge-alt-fill'),mergeAlt=get('#wk-merge-alt');
   const mergeHpFill=get<HTMLElement>('#wk-merge-hp-fill'),mergeHp=get('#wk-merge-hp'),mergeMessage=get('#wk-merge-message');
   let freeWeaponArmed=false;
+  const punchButton=get<HTMLButtonElement>('.wk-punch');
+  const crowdHud=get<HTMLElement>('.wk-crowd');
+  const crowdPhase=get('#wk-crowd-phase'),crowdClock=get('#wk-crowd-clock'),crowdPeriod=get('#wk-crowd-period');
+  const crowdMeter=get<HTMLElement>('#wk-crowd-meter'),crowdFill=get<HTMLElement>('#wk-crowd-fill');
+  const crowdActive=get('#wk-crowd-active'),crowdTarget=get('#wk-crowd-target'),crowdRoles=get('#wk-crowd-roles');
+  const crowdSummary=get('#wk-crowd-summary'),crowdNearby=get<HTMLElement>('#wk-crowd-nearby');
+  const crowdName=get('#wk-crowd-name'),crowdRole=get('#wk-crowd-role'),crowdDist=get('#wk-crowd-dist');
+  const crowdHp=get<HTMLElement>('#wk-crowd-hp'),crowdHint=get('#wk-crowd-hint');
+  const combatPop=get<HTMLElement>('.wk-combat-pop'),combatDamage=get('#wk-combat-damage');
+  const combatName=get('#wk-combat-name'),combatDetail=get('#wk-combat-detail');
+  let crowdCache='',crowdNearbyCache='',combatPopTimer=0;
   let flightToastTimer=0;
   const GATLING_FIRE_INTERVAL=.105;
   let lastGatlingHit=-1,lastGatlingHp=120;
   let gatlingFireHeld=false,nextGatlingFireAt=0;
   let lastSnowAmmo=-1,lastSnowReload=false,lastSnowHits=0,lastSnowBlue=0,lastSnowOrange=0;
   let snowFireHeld=false,nextSnowFireAt=0;
-  let rocketFireHeld=false,nextRocketFireAt=0,lastDemolitionHits=0,demolitionShakeTimer=0,demolitionFireInterval=.48;
+  let rocketFireHeld=false,nextRocketFireAt=0,lastDemolitionHits=0,lastFreeHits=0,demolitionShakeTimer=0,demolitionFireInterval=.48;
   let snowHitTimer=0,snowShakeTimer=0,snowToastTimer=0,snowConfirmTimer=0;
   function showChallenge(title:string,detail:string){
     challenge.hidden=false;
@@ -837,6 +864,13 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
     nextRocketFireAt=performance.now()+demolitionFireInterval*1000;
   }
   function stopRocketFire(){rocketFireHeld=false;nextRocketFireAt=0;}
+  /** 按住开火键期间按当前武器的射击节拍持续开火：只有真正射出子弹才排下一拍，避免冷却按帧递减时吞掉连射。
+   *  破坏模式与自由持械共用此节拍器；自由持械各挑战（潜行/飞行/普通漫游）都依赖它。 */
+  function pumpHeldFire(now:number){
+    if(!rocketFireHeld||now<nextRocketFireAt)return;
+    const fired=activeQuest==='demolition'?world()?.fireDemolition?.():world()?.fireFreeWeapon?.();
+    nextRocketFireAt=fired?now+demolitionFireInterval*1000:now+12;
+  }
   function startGatlingFire(){
     if(activeQuest!=='gatling'||gatlingFireHeld)return;
     gatlingFireHeld=true;command('fire-gatling');nextGatlingFireAt=performance.now()+GATLING_FIRE_INTERVAL*1000;
@@ -931,7 +965,8 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
       event.preventDefault();if(!event.repeat)command('map');return;
     }
     if(root.dataset.navigation!=='walk')return;
-    if(event.code==='KeyP'&&!freeWeaponArmed){event.preventDefault();if(!event.repeat)command('punch');return;}
+    // 挥拳常驻可用：自由持械时按 P 会先收起武器再出拳；拆除挑战模式由 punchFriend 自行拦截。
+    if(event.code==='KeyP'){event.preventDefault();if(!event.repeat)command('punch');return;}
     // B 随时拔出 / 收起两把武器；1 / 2 切换、J 开火在非模式状态下也生效。
     if(event.code==='KeyB'){event.preventDefault();if(!event.repeat)command('toggle-free-weapon');return;}
     if(freeWeaponArmed&&activeQuest!=='demolition'&&activeQuest!=='gatling'&&activeQuest!=='flight'&&activeQuest!=='sprint'){
@@ -1108,6 +1143,72 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
     teachingDesc.textContent=c.description;
     teachingTips.innerHTML=c.tags.map(tag=>`<li>${tag}</li>`).join('');
   }
+  /** 命中提示：在准星附近弹出伤害 / 击倒与目标名称，1.3 秒后收起。 */
+  function showCombatPop(event:CombatEvent){
+    window.clearTimeout(combatPopTimer);
+    const sourceLabel=event.source==='fist'?'拳头':event.source==='rocket'?'火箭发射器':'加特林';
+    combatDamage.textContent=event.knockedDown?'击倒':`-${Math.max(0,event.damage)}`;
+    combatName.textContent=`${event.name} · ${event.roleLabel}`;
+    combatDetail.textContent=event.knockedDown
+      ?`${sourceLabel}命中 · 倒地`
+      :`${sourceLabel}命中 · 剩余 ${Math.max(0,event.hp)}/${event.maxHp}`;
+    combatPop.dataset.source=event.source;
+    combatPop.dataset.tone=event.knockedDown?'down':'hit';
+    combatPop.hidden=false;
+    combatPop.classList.remove('is-pop');void combatPop.offsetWidth;combatPop.classList.add('is-pop');
+    combatPopTimer=window.setTimeout(()=>{combatPop.hidden=true;},1300);
+  }
+  /** 校园人流 / 课程表卡片：当前时段、人流强度条、各角色人数与身边最近的目标。 */
+  function updateCrowdHud(s:WalkStatus){
+    const view=s.crowd;
+    if(!view){crowdHud.hidden=true;return;}
+    crowdHud.hidden=false;
+    const sc=view.schedule,nearby=view.nearby;
+    const intensity=Math.max(0,Math.min(1,sc.intensity));
+    const pct=Math.round(intensity*100);
+    const key=[sc.id,sc.label,sc.period,sc.clock,sc.summary,sc.active.classmates,sc.active.pedestrians,sc.active.staff,
+      sc.active.total,sc.target.total,pct].join('|');
+    if(key!==crowdCache){
+      crowdCache=key;
+      crowdHud.dataset.phase=sc.id;
+      crowdHud.dataset.level=pct>=80?'peak':pct>=35?'busy':'calm';
+      if(crowdPhase.textContent!==sc.label)crowdPhase.textContent=sc.label;
+      if(crowdClock.textContent!==sc.clock)crowdClock.textContent=sc.clock;
+      if(crowdPeriod.textContent!==sc.period)crowdPeriod.textContent=sc.period;
+      if(crowdSummary.textContent!==sc.summary)crowdSummary.textContent=sc.summary;
+      crowdFill.style.width=`${pct}%`;
+      crowdMeter.setAttribute('aria-valuenow',String(pct));
+      crowdMeter.setAttribute('aria-valuetext',`人流强度 ${pct}% · ${sc.active.total}/${sc.target.total} 人`);
+      crowdActive.textContent=String(sc.active.total);
+      crowdTarget.textContent=String(sc.target.total);
+      crowdRoles.textContent=`同学 ${sc.active.classmates} · 行人 ${sc.active.pedestrians} · 教职工 ${sc.active.staff}`;
+    }
+    const half=Math.round(nearby?nearby.distance*2:0)/2;
+    const nearKey=nearby
+      ?[nearby.id,nearby.name,nearby.roleLabel,nearby.hp,nearby.maxHp,nearby.downed,Math.ceil(nearby.downLeft),nearby.canPunch,half].join('|')
+      :'';
+    if(nearKey!==crowdNearbyCache){
+      crowdNearbyCache=nearKey;
+      crowdNearby.hidden=!nearby;
+      if(nearby){
+        crowdName.textContent=nearby.name;
+        crowdRole.textContent=nearby.roleLabel;
+        crowdHud.dataset.role=nearby.role;
+        crowdDist.textContent=`${half.toFixed(1)} m`;
+        crowdHp.innerHTML=Array.from({length:nearby.maxHp},(_,i)=>`<i class="${nearby.downed?'is-down':i<nearby.hp?'is-full':''}"></i>`).join('');
+        crowdHint.textContent=nearby.downed
+          ?`已倒地 · ${Math.max(0,Math.ceil(nearby.downLeft))} 秒后起身恢复`
+          :nearby.canPunch?`在挥拳范围内 · 按 P 挥拳（共 ${nearby.maxHp} 下击倒）`
+          :'走近后按 P 挥拳，或按 B 拔武器 J 开火';
+        crowdNearby.dataset.ready=String(!!nearby.canPunch&&!nearby.downed);
+        crowdNearby.dataset.downed=String(!!nearby.downed);
+      }else{
+        delete crowdHud.dataset.role;
+        crowdNearby.dataset.ready='false';
+        crowdNearby.dataset.downed='false';
+      }
+    }
+  }
   function updateMergeHud(s:WalkStatus){
     const on=activeQuest==='lunch'&&s.lunchTheft.flightEnabled;
     mergeHud.hidden=!on;
@@ -1134,32 +1235,55 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
   function update(s:WalkStatus){
     campusMap.update(s);
     lifeUI.update(s.activity,s.x,s.z);
-    root.dataset.weaponArmed=String(s.demolition.armed);
-    get<HTMLButtonElement>('.wk-punch').hidden=!s.friend||s.demolition.armed;
+    // 只有值变化才写 DOM：这些属性 / class 命中的是 [data-...] 与 [aria-pressed] 选择器，
+    // 每帧重复赋值会让整棵 .experience 子树反复失效样式，切换武器那一帧尤其明显。
+    const weaponArmed=String(s.demolition.armed);
+    if(root.dataset.weaponArmed!==weaponArmed)root.dataset.weaponArmed=weaponArmed;
+    // 挥拳按钮常驻：只有拆除挑战（非自由持械）或骑行时隐藏；自由持械按 P 会先收起武器再出拳。
+    const punchBlocked=s.demolition.armed&&!s.demolition.freeCarry;
+    if(punchButton.hidden!==(punchBlocked||s.riding))punchButton.hidden=punchBlocked||s.riding;
+    const punchReady=!!s.crowd.nearby?.canPunch&&!s.crowd.nearby.downed;
+    if(punchButton.classList.contains('is-ready')!==punchReady)punchButton.classList.toggle('is-ready',punchReady);
+    const punchTitle=punchBlocked?'校园破坏挑战进行中，无法挥拳':'挥拳攻击附近同学 / 行人 / NPC（P）';
+    if(punchButton.title!==punchTitle)punchButton.title=punchTitle;
+    if(s.combatEvents?.length)showCombatPop(s.combatEvents[s.combatEvents.length-1]);
     // 两把武器常驻可用：HUD 与工具栏按钮跟随自由持械状态，不依赖任何模式选择。
     freeWeaponArmed=!!s.demolition.freeCarry;
-    weaponToggle.setAttribute('aria-pressed',String(freeWeaponArmed));
-    weaponToggle.classList.toggle('is-armed',freeWeaponArmed);
+    const pressed=String(freeWeaponArmed);
+    if(weaponToggle.getAttribute('aria-pressed')!==pressed)weaponToggle.setAttribute('aria-pressed',pressed);
+    if(weaponToggle.classList.contains('is-armed')!==freeWeaponArmed)weaponToggle.classList.toggle('is-armed',freeWeaponArmed);
     const toolLabel=freeWeaponArmed?'收起武器':'拔出武器';
     if(weaponLabel.textContent!==toolLabel)weaponLabel.textContent=toolLabel;
-    weaponToggle.title=freeWeaponArmed?'收起武器 B':'直接拔出两把武器 B';
-    freeWeaponHud.hidden=!freeWeaponArmed||activeQuest==='demolition'||activeQuest==='gatling';
+    const toggleTitle=freeWeaponArmed?'收起武器 B':'直接拔出两把武器 B';
+    if(weaponToggle.title!==toggleTitle)weaponToggle.title=toggleTitle;
+    const freeHudHidden=!freeWeaponArmed||activeQuest==='demolition'||activeQuest==='gatling';
+    if(freeWeaponHud.hidden!==freeHudHidden)freeWeaponHud.hidden=freeHudHidden;
     if(freeWeaponArmed){
       demolitionFireInterval=s.demolition.fireInterval;
       if(freeWeaponMessage.textContent!==s.demolition.message)freeWeaponMessage.textContent=s.demolition.message;
       freeWeaponButtons.forEach(button=>{
         const selected=button.dataset.weapon===s.demolition.weapon;
-        button.setAttribute('aria-pressed',String(selected));
-        button.classList.toggle('is-selected',selected);
+        const value=String(selected);
+        if(button.getAttribute('aria-pressed')!==value)button.setAttribute('aria-pressed',value);
+        if(button.classList.contains('is-selected')!==selected)button.classList.toggle('is-selected',selected);
       });
       const fireLabel=s.demolition.weapon==='gatling'?'连射':'开火';
       if(freeWeaponFire.querySelector('span')!.textContent!==fireLabel)freeWeaponFire.querySelector('span')!.textContent=fireLabel;
-      if(rocketFireHeld&&activeQuest!=='demolition'&&performance.now()>=nextRocketFireAt){
-        command('fire-free-weapon');
-        nextRocketFireAt=performance.now()+demolitionFireInterval*1000;
+      if(s.demolition.hits!==lastFreeHits){
+        // 自由持械命中也给出镜头与 HUD 的受力反馈，命中判定不再是"只有黑印"。
+        if(s.demolition.hits>lastFreeHits){
+          window.clearTimeout(demolitionShakeTimer);
+          root.classList.remove('wk-demolition-impact');void root.offsetWidth;root.classList.add('wk-demolition-impact');
+          demolitionShakeTimer=window.setTimeout(()=>root.classList.remove('wk-demolition-impact'),220);
+        }
+        lastFreeHits=s.demolition.hits;
       }
+      if(rocketFireHeld&&activeQuest!=='demolition')pumpHeldFire(performance.now());
+    }else{
+      lastFreeHits=0;
     }
     updateMergeHud(s);
+    updateCrowdHud(s);
     updateLibraryCard(s);
     updateGymCard(s);
     updateTeachingCard(s);
@@ -1243,7 +1367,7 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
       jump.hidden=active;brake.hidden=speed.hidden=!active;
       get('#wk-keys').innerHTML=(active
         ?'<b>W / S</b> 前进 / 倒车 <b>A / D</b> 转向 <b>Shift</b> 加速 <b>空格</b> 刹车 <b>1 / 2 / 3</b> 换载具'
-        :'<b>WASD</b> 移动 <b>Shift</b> 奔跑 <b>空格</b> 跳跃 <b>T</b> 猫条 <b>1 / 2 / 3</b> 选载具 <b>F</b> 上车')+' <b>C</b> 摆渡车 <b>V</b> 视角 <b>M</b> 地图';
+        :'<b>WASD</b> 移动 <b>Shift</b> 奔跑 <b>空格</b> 跳跃 <b>P</b> 挥拳 <b>T</b> 猫条 <b>B</b> 武器 <b>1 / 2 / 3</b> 选载具 <b>F</b> 上车')+' <b>C</b> 摆渡车 <b>V</b> 视角 <b>M</b> 地图';
     }
     {
       const treat=s.catTreat ?? {active:false,timeLeft:0,duration:16,lured:0,arrived:0};
@@ -1402,13 +1526,13 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
       const game=s.demolition;
       snowHud.hidden=snowThrow.hidden=snowLoadout.hidden=true;
       demolitionHud.hidden=demolitionFire.hidden=false;challenge.hidden=true;
-      if(rocketFireHeld&&performance.now()>=nextRocketFireAt){command('fire-rocket');nextRocketFireAt=performance.now()+demolitionFireInterval*1000;}
+      demolitionFireInterval=game.fireInterval;
+      pumpHeldFire(performance.now());
       get('#wk-demolition-hits').textContent=String(game.hits);
       get('#wk-demolition-damaged').textContent=String(game.buildingsDamaged);
       get('#wk-demolition-destroyed').textContent=String(game.buildingsDestroyed);
       get('#wk-demolition-message').textContent=game.message;
       demolitionFire.disabled=!game.active;
-      demolitionFireInterval=game.fireInterval;
       root.querySelectorAll<HTMLButtonElement>('[data-walk="select-demolition-weapon"]').forEach(button=>{
         const selected=button.dataset.weapon===game.weapon;
         button.setAttribute('aria-pressed',String(selected));
@@ -1476,7 +1600,8 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
     }else{
       flightHud.hidden=true;
       stopSnowFire();
-      stopRocketFire();
+      // 自由持械（含拍照/飞行等非破坏挑战）时不能把按住开火的状态清掉，否则长按只能打出一发。
+      if(!freeWeaponArmed)stopRocketFire();
       stopGatlingFire();
       snowHud.hidden=snowThrow.hidden=snowLoadout.hidden=true;
       demolitionHud.hidden=demolitionFire.hidden=true;
@@ -1484,7 +1609,7 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
     }
     latest=s;
   }
-  return {update,interact,openMap,startSnowball,startDemolition,startDormGatling,startMiniGame:(kind:CampusGameKind,navigate=true)=>startMiniGame(kind,navigate),stopMiniGame:endMiniGame,get activeGame(){return activeMiniGame;},get isMiniGameActive(){return !!activeMiniGame;},startBadmintonArena:(navigate=true)=>startMiniGame('badminton',navigate),get isBadmintonArenaActive(){return !!world()?.badmintonMatchActive;},get isDemolitionActive(){return activeQuest==='demolition';},get isDormGatlingActive(){return activeQuest==='gatling';},get isThiefFlightActive(){return activeQuest==='flight';},get isMergedLunchActive(){return activeQuest==='lunch';},startThiefFlight,startLunchFlight,openDorm027,get isDorm027Open(){return dorm027Overlay.isOpen;},get isMapOpen(){return campusMap.isOpen;},leave(){dorm027Overlay.close(true);if(dormEntry)dormEntry.hidden=true;world()?.cancelThiefFlight?.();world()?.holsterFreeWeapon?.();freeWeaponArmed=false;freeWeaponHud.hidden=true;weaponToggle.setAttribute('aria-pressed','false');delete root.dataset.flight;flightHud.hidden=true;mergeHud.hidden=true;stopSnowFire();stopRocketFire();clearGatlingFeedback();world()?.cancelDormGatling?.();questResult='';stopAllMiniGames();if(legacyHandle){legacyHandle.dispose();legacyHandle=null;}activeMiniGame='';window.clearTimeout(snowHitTimer);window.clearTimeout(snowShakeTimer);window.clearTimeout(snowToastTimer);window.clearTimeout(snowConfirmTimer);window.clearTimeout(demolitionShakeTimer);window.clearTimeout(catFeedbackTimer);window.clearTimeout(catFeedbackPhaseTimer);catFeedback.hidden=true;root.classList.remove('wk-snow-damage','wk-snow-confirm','wk-demolition-impact');snowHud.classList.remove('wk-snow-hit');snowToast.classList.remove('wk-snow-toast-pop');snowToast.hidden=true;latest=null;courier.cancel();world()?.cancelSnowballFight?.();world()?.cancelDemolition?.();world()?.cancelSprintRace?.();world()?.setSprintBoost?.(false);world()?.cancelLunchTheft?.();activeQuest='';challenge.hidden=true;sprintTools.hidden=true;snowHud.hidden=snowThrow.hidden=snowLoadout.hidden=true;demolitionHud.hidden=demolitionFire.hidden=true;delete root.dataset.snowball;root.dataset.demolition='false';setGameMode(false);syncAddress();campusMap.close();campusMap.update(null);delete root.dataset.riding;dialogue.hidden=true;shuttleNote.hidden=true;activity.hidden=true;libraryCard.hidden=true;gymCard.hidden=true;friendsUI.close();lifeUI.close();treatButton.hidden=false;treatButton.classList.remove('is-active','is-calling');treatButton.setAttribute('aria-pressed','false');treatLabelText='猫条';treatLabel.textContent='猫条';treatMeter.style.transform='scaleX(1)';lastTreatArrived=0;callButton.hidden=false;callButton.classList.remove('is-calling','is-waiting');callButton.setAttribute('aria-pressed','false');callLabelText='呼叫摆渡车';callLabel.textContent='呼叫摆渡车';},
+  return {update,interact,openMap,startSnowball,startDemolition,startDormGatling,startMiniGame:(kind:CampusGameKind,navigate=true)=>startMiniGame(kind,navigate),stopMiniGame:endMiniGame,get activeGame(){return activeMiniGame;},get isMiniGameActive(){return !!activeMiniGame;},startBadmintonArena:(navigate=true)=>startMiniGame('badminton',navigate),get isBadmintonArenaActive(){return !!world()?.badmintonMatchActive;},get isDemolitionActive(){return activeQuest==='demolition';},get isDormGatlingActive(){return activeQuest==='gatling';},get isThiefFlightActive(){return activeQuest==='flight';},get isMergedLunchActive(){return activeQuest==='lunch';},startThiefFlight,startLunchFlight,openDorm027,get isDorm027Open(){return dorm027Overlay.isOpen;},get isMapOpen(){return campusMap.isOpen;},leave(){dorm027Overlay.close(true);if(dormEntry)dormEntry.hidden=true;world()?.cancelThiefFlight?.();world()?.holsterFreeWeapon?.();freeWeaponArmed=false;freeWeaponHud.hidden=true;weaponToggle.setAttribute('aria-pressed','false');delete root.dataset.flight;flightHud.hidden=true;mergeHud.hidden=true;stopSnowFire();stopRocketFire();clearGatlingFeedback();world()?.cancelDormGatling?.();questResult='';stopAllMiniGames();if(legacyHandle){legacyHandle.dispose();legacyHandle=null;}activeMiniGame='';window.clearTimeout(snowHitTimer);window.clearTimeout(snowShakeTimer);window.clearTimeout(snowToastTimer);window.clearTimeout(snowConfirmTimer);window.clearTimeout(demolitionShakeTimer);window.clearTimeout(catFeedbackTimer);window.clearTimeout(catFeedbackPhaseTimer);window.clearTimeout(combatPopTimer);catFeedback.hidden=true;combatPop.hidden=true;crowdCache='';crowdNearbyCache='';root.classList.remove('wk-snow-damage','wk-snow-confirm','wk-demolition-impact');snowHud.classList.remove('wk-snow-hit');snowToast.classList.remove('wk-snow-toast-pop');snowToast.hidden=true;latest=null;courier.cancel();world()?.cancelSnowballFight?.();world()?.cancelDemolition?.();world()?.cancelSprintRace?.();world()?.setSprintBoost?.(false);world()?.cancelLunchTheft?.();activeQuest='';challenge.hidden=true;sprintTools.hidden=true;snowHud.hidden=snowThrow.hidden=snowLoadout.hidden=true;demolitionHud.hidden=demolitionFire.hidden=true;delete root.dataset.snowball;root.dataset.demolition='false';setGameMode(false);syncAddress();campusMap.close();campusMap.update(null);delete root.dataset.riding;dialogue.hidden=true;shuttleNote.hidden=true;activity.hidden=true;libraryCard.hidden=true;gymCard.hidden=true;friendsUI.close();lifeUI.close();treatButton.hidden=false;treatButton.classList.remove('is-active','is-calling');treatButton.setAttribute('aria-pressed','false');treatLabelText='猫条';treatLabel.textContent='猫条';treatMeter.style.transform='scaleX(1)';lastTreatArrived=0;callButton.hidden=false;callButton.classList.remove('is-calling','is-waiting');callButton.setAttribute('aria-pressed','false');callLabelText='呼叫摆渡车';callLabel.textContent='呼叫摆渡车';},
     openCatGuide(){catGuide.open();},
-    dispose(){dorm027Overlay.dispose();window.clearTimeout(snowHitTimer);window.clearTimeout(snowShakeTimer);window.clearTimeout(snowToastTimer);window.clearTimeout(snowConfirmTimer);window.clearTimeout(demolitionShakeTimer);window.clearTimeout(catFeedbackTimer);window.clearTimeout(catFeedbackPhaseTimer);stopAllMiniGames();campusMap.dispose();catGuide.dispose();vending.dispose();friendsUI.dispose();lifeUI.dispose();abort.abort();}};
+    dispose(){dorm027Overlay.dispose();window.clearTimeout(snowHitTimer);window.clearTimeout(snowShakeTimer);window.clearTimeout(snowToastTimer);window.clearTimeout(snowConfirmTimer);window.clearTimeout(demolitionShakeTimer);window.clearTimeout(catFeedbackTimer);window.clearTimeout(catFeedbackPhaseTimer);window.clearTimeout(combatPopTimer);stopAllMiniGames();campusMap.dispose();catGuide.dispose();vending.dispose();friendsUI.dispose();lifeUI.dispose();abort.abort();}};
 }

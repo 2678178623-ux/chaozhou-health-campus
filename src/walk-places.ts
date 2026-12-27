@@ -8,6 +8,8 @@ import type { DormGatlingState } from './dorm-gatling';
 import type { FlightEvent, ThiefCharacter } from './thief-flight';
 import type { DORM_WORLD } from './thief-flight';
 import type { FriendView } from './campus-friends';
+import type { CrowdView } from './campus-crowd';
+import type { CombatEvent } from './combat-types';
 import type { CatTreatState } from './campus-cats';
 import type { BasketballState } from './basketball';
 import type { VehicleKind } from './vehicles';
@@ -43,6 +45,10 @@ export type WalkStatus = {
   catTreat:CatTreatState;
   /** 身边最近的可交谈好友（activity === 'friend' 时有值）。 */
   friend?:FriendView|null;
+  /** 当前校园作息下的人流状态与身边最近可互动对象。 */
+  crowd:CrowdView;
+  /** 本帧新产生的拳头 / 武器命中事件（好友与人群统一格式）。 */
+  combatEvents?:CombatEvent[];
   penalty:{shots:number; goals:number; power:number; message:string};
   /** 投篮王：力度区间、连击与完美空心统计。 */
   basketball:BasketballState;

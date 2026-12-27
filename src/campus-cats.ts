@@ -1,6 +1,9 @@
 import * as T from 'three';
 import { createCatAppearance, CAT_FEED_DURATION, CAT_PET_DURATION } from './cat-assets';
 import { catSpots } from './cat-spots';
+import { campusCollisionWorld } from './campus-colliders';
+
+const catCollision = campusCollisionWorld();
 
 const labelRange = 14;
 const encounterRange = 4.7;
@@ -605,8 +608,9 @@ export function createCampusCats(ground: (x: number, z: number) => number, reduc
       instance.cat.setWalking(interacting ? 0 : walking);
       instance.cat.setCrouching(crouching);
       instance.cat.update(time + instance.seed, reduced);
-      instance.holder.position.set(catX, ground(catX, catZ), catZ);
-      const catD2 = (feet.x - catX) ** 2 + (feet.z - catZ) ** 2;
+      const catSettled = catCollision.resolveCircle(catX, catZ, .3, undefined, 2);
+      instance.holder.position.set(catSettled.x, ground(catSettled.x, catSettled.z), catSettled.z);
+      const catD2 = (feet.x - catSettled.x) ** 2 + (feet.z - catSettled.z) ** 2;
       if (instance.tag) instance.tag.visible = catD2 < labelRange ** 2 && (!focus || focus === cat.id);
       if (focus === cat.id && catD2 <= encounterRange ** 2) focusedNear = true;
       if (catD2 < nearest) { nearest = catD2; nearby = cat.id; }

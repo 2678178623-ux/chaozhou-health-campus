@@ -3,6 +3,17 @@ import * as THREE from 'three';
 export interface EnvironmentState {
   hour: number;
   weather: 'clear' | 'rain' | 'snow';
+  /** 可选季节色调：由时序引擎按日历注入，只轻微染色，不改变原有昼夜曲线。 */
+  seasonTone?: SeasonTone;
+}
+
+export interface SeasonTone {
+  sky: string;
+  ground: string;
+  fog: string;
+  sun: string;
+  strength: number;
+  sunlight: number;
 }
 
 export type ScenePeriod = 'day' | 'sunset' | 'night';
@@ -41,7 +52,7 @@ interface SolarFrame {
 const night = {
   sky: '#829fd0', ground: '#183047', fog: '#13263f', sun: '#9bbdff',
   skyTop: '#162d4b', skyBottom: '#09172a', ambient: 0.8, sunlight: 0.85,
-  exposure: 1.07, lampStrength: 1, sunPosition: [200, 750, 450] as [number, number, number],
+  exposure: 1.07, lampStrength: 1, sunPosition: [-300, 520, 330] as [number, number, number],
 };
 const day = {
   sky: '#deeaff', ground: '#b7b5a7', fog: '#dfe8e8', sun: '#fff2da',
@@ -50,7 +61,8 @@ const day = {
 };
 const solarFrames: SolarFrame[] = [
   { hour: 0, ...night },
-  { hour: 5, ...night },
+  // Moonlight drifts continuously toward sunrise instead of jumping across the sky.
+  { hour: 5, ...night, sunPosition: [640, 220, 245] },
   { hour: 6, sky: '#e8b4a1', ground: '#73657a', fog: '#c99e98', sun: '#ffb06c',
     skyTop: '#8e8aa8', skyBottom: '#f0c3a8', ambient: 1.05, sunlight: 1.8,
     exposure: 1.05, lampStrength: 0.65, sunPosition: [820, 180, 240] },
@@ -63,32 +75,70 @@ const solarFrames: SolarFrame[] = [
   { hour: 19, sky: '#baa0be', ground: '#534965', fog: '#7e718c', sun: '#ffa57c',
     skyTop: '#575d85', skyBottom: '#bc9097', ambient: 0.88, sunlight: 1.25,
     exposure: 1.07, lampStrength: 0.7, sunPosition: [-830, 100, 210] },
-  { hour: 20, ...night },
+  { hour: 20, ...night, sunPosition: [-800, 130, 215] },
   { hour: 24, ...night },
 ];
+
+/** Monotone cubic Hermite (PCHIP) sampler: C1-continuous without overshoot,
+ *  so the sun and light levels never stall or snap at authored keyframes. */
+function makeSampler(values: number[]) {
+  const n = values.length;
+  const secants = Array.from({ length: n - 1 }, (_, i) =>
+    (values[i + 1] - values[i]) / (solarFrames[i + 1].hour - solarFrames[i].hour));
+  const tangents = values.map((_, i) => {
+    // 0:00 and 24:00 are the same frame; treat the day as a closed loop.
+    const left = i === 0 ? secants[n - 2] : secants[i - 1];
+    const right = i === n - 1 ? secants[0] : secants[i];
+    return left * right > 0 ? 2 * left * right / (left + right) : 0;
+  });
+  return (hour: number) => {
+    let i = 0;
+    while (i < n - 2 && hour >= solarFrames[i + 1].hour) i++;
+    const span = solarFrames[i + 1].hour - solarFrames[i].hour;
+    const t = THREE.MathUtils.clamp((hour - solarFrames[i].hour) / span, 0, 1);
+    const t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * values[i]
+      + (t3 - 2 * t2 + t) * span * tangents[i]
+      + (-2 * t3 + 3 * t2) * values[i + 1]
+      + (t3 - t2) * span * tangents[i + 1];
+  };
+}
+
+const scalarKeys = ['ambient', 'sunlight', 'exposure', 'lampStrength'] as const;
+const colorKeys = ['sky', 'ground', 'fog', 'sun', 'skyTop', 'skyBottom'] as const;
+const samplers = {
+  scalar: Object.fromEntries(scalarKeys.map(key => [key, makeSampler(solarFrames.map(frame => frame[key]))])) as Record<typeof scalarKeys[number], (hour: number) => number>,
+  color: Object.fromEntries(colorKeys.map(key => {
+    const rgb = solarFrames.map(frame => new THREE.Color(frame[key]));
+    return [key, [0, 1, 2].map(channel => makeSampler(rgb.map(c => [c.r, c.g, c.b][channel])))];
+  })) as Record<typeof colorKeys[number], ((hour: number) => number)[]>,
+  sunPosition: [0, 1, 2].map(channel =>
+    makeSampler(solarFrames.map(frame => frame.sunPosition[channel]))),
+};
+
+function sampleColor(key: typeof colorKeys[number], hour: number) {
+  const [r, g, b] = samplers.color[key];
+  return new THREE.Color(r(hour), g(hour), b(hour));
+}
 
 /** Visual time of day rather than an astronomical/location simulation. */
 export function environmentPalette(state: EnvironmentState, mobile = false) {
   const hour = normalizeHour(state.hour);
-  const rightIndex = solarFrames.findIndex(frame => frame.hour > hour);
-  const left = solarFrames[Math.max(0, rightIndex - 1)], right = solarFrames[rightIndex];
-  const blend = THREE.MathUtils.smoothstep(hour, left.hour, right.hour);
-  const mix = (a: number, b: number) => THREE.MathUtils.lerp(a, b, blend);
-  const color = (a: string, b: string) => new THREE.Color(a).lerp(new THREE.Color(b), blend);
-  const lampStrength = mix(left.lampStrength, right.lampStrength);
+  const { ambient: baseAmbient, sunlight: baseSunlight, exposure, lampStrength } = samplers.scalar;
+  const lamp = lampStrength(hour);
   const rain = state.weather === 'rain';
   const snow = state.weather === 'snow';
-  const overcast = rain ? 0.6 * (1 - lampStrength * 0.72) : 0;
-  const sky = color(left.sky, right.sky).lerp(new THREE.Color('#a3b7c7'), overcast);
-  const ground = color(left.ground, right.ground).lerp(new THREE.Color('#6e8491'), overcast * 0.65);
-  const fog = color(left.fog, right.fog).lerp(new THREE.Color('#99adbc'), overcast);
-  const sun = color(left.sun, right.sun).lerp(new THREE.Color('#ceddeb'), rain ? 0.46 : 0);
-  const skyTop = color(left.skyTop, right.skyTop).lerp(new THREE.Color('#94a7bb'), overcast * 0.6);
-  const skyBottom = color(left.skyBottom, right.skyBottom).lerp(new THREE.Color('#a5b6c2'), overcast);
+  const overcast = rain ? 0.6 * (1 - lamp * 0.72) : 0;
+  const sky = sampleColor('sky', hour).lerp(new THREE.Color('#a3b7c7'), overcast);
+  const ground = sampleColor('ground', hour).lerp(new THREE.Color('#6e8491'), overcast * 0.65);
+  const fog = sampleColor('fog', hour).lerp(new THREE.Color('#99adbc'), overcast);
+  const sun = sampleColor('sun', hour).lerp(new THREE.Color('#ceddeb'), rain ? 0.46 : 0);
+  const skyTop = sampleColor('skyTop', hour).lerp(new THREE.Color('#94a7bb'), overcast * 0.6);
+  const skyBottom = sampleColor('skyBottom', hour).lerp(new THREE.Color('#a5b6c2'), overcast);
   if (snow) {
     // The snow reflects the sky into the shadows. Preserve amber sunset light
     // and use a separate night tint so the pale fog never lights up the night.
-    const winter = (noon: string, midnight: string) => new THREE.Color(noon).lerp(new THREE.Color(midnight), lampStrength);
+    const winter = (noon: string, midnight: string) => new THREE.Color(noon).lerp(new THREE.Color(midnight), lamp);
     sky.lerp(winter('#d5e8ff', '#94bceb'), .58);
     ground.lerp(winter('#bcd1df', '#42648a'), .56);
     fog.lerp(winter('#d4e5ef', '#28476b'), .69);
@@ -96,17 +146,29 @@ export function environmentPalette(state: EnvironmentState, mobile = false) {
     skyTop.lerp(winter('#92b4cb', '#19395c'), .65);
     skyBottom.lerp(winter('#eff7fb', '#405c7a'), .58);
   }
+  // Seasons tint the campus rather than replacing the authored solar curve:
+  // strongest at noon, muted at night so lamp-lit evenings stay readable.
+  const tone = state.seasonTone;
+  if (tone) {
+    const weight = tone.strength * (1 - lamp * 0.55);
+    sky.lerp(new THREE.Color(tone.sky), weight);
+    ground.lerp(new THREE.Color(tone.ground), weight * 0.8);
+    fog.lerp(new THREE.Color(tone.fog), weight * 0.9);
+    sun.lerp(new THREE.Color(tone.sun), weight * 0.45);
+    skyTop.lerp(new THREE.Color(tone.sky), weight * 0.55);
+    skyBottom.lerp(new THREE.Color(tone.fog), weight * 0.5);
+  }
   return {
     sky: `#${sky.getHexString()}`, ground: `#${ground.getHexString()}`,
     fog: `#${fog.getHexString()}`, sun: `#${sun.getHexString()}`,
     skyTop: `#${skyTop.getHexString()}`, skyBottom: `#${skyBottom.getHexString()}`,
-    ambient: mix(left.ambient, right.ambient) * (rain ? 0.8 : snow ? 1.05 : 1),
-    sunlight: mix(left.sunlight, right.sunlight) * (rain ? THREE.MathUtils.lerp(0.42, 0.75, lampStrength) : snow ? .61 : 1),
+    ambient: baseAmbient(hour) * (rain ? 0.8 : snow ? 1.05 : 1) * (tone?.sunlight ?? 1),
+    sunlight: baseSunlight(hour) * (rain ? THREE.MathUtils.lerp(0.42, 0.75, lamp) : snow ? .61 : 1) * (tone?.sunlight ?? 1),
     // The portrait overview is farther away than the desktop camera.
     fogNear: rain || snow ? (mobile ? 1400 : 650) : 1800,
     fogFar: rain || snow ? (mobile ? 4300 : 2500) : 3300,
-    exposure: mix(left.exposure, right.exposure), lampStrength,
-    sunPosition: left.sunPosition.map((value, index) => mix(value, right.sunPosition[index])) as [number, number, number],
+    exposure: exposure(hour), lampStrength: lamp,
+    sunPosition: samplers.sunPosition.map(sample => sample(hour)) as [number, number, number],
   };
 }
 

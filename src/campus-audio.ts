@@ -21,6 +21,55 @@ let campusMusic: HTMLAudioElement | undefined;
 const soundPools = new Map<CampusEffect, HTMLAudioElement[]>();
 const soundPoolCursor = new Map<CampusEffect, number>();
 
+/** 多标签 / 多窗口并发时，只让当前可见的活跃页面播放背景音乐，避免声音叠加与多余解码开销。 */
+const audioChannel = typeof BroadcastChannel === 'function'
+  ? new BroadcastChannel('chaozhou-campus-audio')
+  : null;
+const tabId = Math.random().toString(36).slice(2);
+let pageVisible = typeof document === 'undefined' ? true : !document.hidden;
+let audioOwner = true;
+let userGesture = false;
+
+function canPlayMusic() { return pageVisible && audioOwner; }
+function pauseEffects() {
+  for (const pool of soundPools.values()) for (const audio of pool) audio.pause();
+}
+function syncMusicPlayback() {
+  if (!campusMusic) return;
+  if (canPlayMusic() && userGesture) void campusMusic.play().catch(() => undefined);
+  else campusMusic.pause();
+}
+if (typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    pageVisible = !document.hidden;
+    if (!pageVisible) {
+      audioOwner = false;
+      campusMusic?.pause();
+      pauseEffects();
+    } else {
+      audioOwner = true;
+      audioChannel?.postMessage({ type: 'claim', tabId });
+      syncMusicPlayback();
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    campusMusic?.pause();
+    pauseEffects();
+    audioChannel?.postMessage({ type: 'release', tabId });
+  });
+}
+audioChannel?.addEventListener('message', event => {
+  const data = event.data as { type?: string; tabId?: string } | null;
+  if (!data || data.tabId === tabId) return;
+  if (data.type === 'claim') {
+    audioOwner = false;
+    campusMusic?.pause();
+  } else if (data.type === 'release' && !document.hidden) {
+    audioOwner = true;
+    syncMusicPlayback();
+  }
+});
+
 function clampVolume(value: unknown, fallback: number) {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
 }
@@ -47,17 +96,17 @@ function applyMusicVolume() {
 /** Start the user's uploaded sandbox track after a browser gesture. */
 export function startCampusMusic() {
   if (typeof window === 'undefined') return;
+  userGesture = true;
   if (!campusMusic) {
     campusMusic = new Audio(typeof __CAMPUS_MUSIC__ === 'undefined' ? mediaUrl('/media/campus-music.m4a') : __CAMPUS_MUSIC__);
     campusMusic.loop = true;
     campusMusic.preload = 'auto';
   }
   applyMusicVolume();
-  void campusMusic.play().catch(() => undefined);
+  syncMusicPlayback();
 }
 
-export function playCampusEffect(effect: CampusEffect) {
-  if (typeof window === 'undefined' || settings.effectsVolume <= 0 || typeof Audio === 'undefined') return;
+function ensurePool(effect: CampusEffect): HTMLAudioElement[] {
   let pool = soundPools.get(effect);
   if (!pool) {
     const source = typeof __CAMPUS_SOUNDS__ === 'undefined' ? soundPaths[effect] : __CAMPUS_SOUNDS__[effect] ?? soundPaths[effect];
@@ -70,6 +119,20 @@ export function playCampusEffect(effect: CampusEffect) {
     soundPools.set(effect, pool);
     soundPoolCursor.set(effect, 0);
   }
+  return pool;
+}
+
+/** 首次用户手势时提前把高频音效建池并开始缓冲，避免按 B 拔枪 / 首次开火那一刻才等媒体解码。 */
+export function preloadCampusEffects() {
+  if (typeof window === 'undefined' || !pageVisible || settings.effectsVolume <= 0 || typeof Audio === 'undefined') return;
+  for (const effect of ['equip', 'rocket', 'gatling'] as CampusEffect[]) {
+    for (const audio of ensurePool(effect)) audio.load();
+  }
+}
+
+export function playCampusEffect(effect: CampusEffect) {
+  if (typeof window === 'undefined' || !pageVisible || settings.effectsVolume <= 0 || typeof Audio === 'undefined') return;
+  const pool = ensurePool(effect);
   const index = soundPoolCursor.get(effect) ?? 0;
   const audio = pool[index];
   soundPoolCursor.set(effect, (index + 1) % pool.length);

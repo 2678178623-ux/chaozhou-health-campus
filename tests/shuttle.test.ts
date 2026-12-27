@@ -55,14 +55,16 @@ describe('campus shuttle fleet', () => {
     }
     let s = fleet.update(STEP, 0, 0);
     expect(s.fleet).toEqual({ total: 4, cruising: 2, parked: 2 });
-    // They never park: six seconds later both are still driving on and have covered ground.
+    // They never park: twelve seconds later both are still on the loop and have
+    // covered ground (a longer window because every station now has a dwell
+    // long enough for passengers to alight and queue up to board in order).
     const before = cruise.map(unit => ({ ...unit.view() }));
-    run(fleet, 120, (_s, i) => i === 119);
+    run(fleet, 240, (_s, i) => i === 239);
     s = fleet.status();
     expect(s.fleet?.cruising).toBe(2);
     cruise.forEach((unit, index) => {
       const v = unit.view();
-      expect(unit.phase).toBe('driving');
+      expect(unit.phase).not.toBe('parked');
       expect(unit.onRoad).toBe(true);
       expect(Math.hypot(v.x - before[index].x, v.z - before[index].z)).toBeGreaterThan(30);
     });
@@ -96,9 +98,112 @@ describe('campus shuttle fleet', () => {
       expect(unit.group.children.filter(child => child instanceof THREE.Mesh).length).toBeGreaterThan(60);
       const bounds = new THREE.Box3().setFromObject(unit.group);
       expect(bounds.max.y - bounds.min.y).toBeGreaterThan(2.8);
-      // The display shuttle is turned across the gate, so its length lies on X.
+      // The longest footprint dimension stays well over 9 units whatever the heading.
       expect(Math.max(bounds.max.x - bounds.min.x, bounds.max.z - bounds.min.z)).toBeGreaterThan(9);
     }
+    // The display shuttle is parked nose-north beside the tree, so its length lies on Z.
+    const display = new THREE.Box3().setFromObject(fleet.units[1].group);
+    expect(display.max.z - display.min.z).toBeGreaterThan(display.max.x - display.min.x);
+    fleet.dispose();
+  });
+
+  it('parks the west display shuttle beside the Christmas tree without hiding the school-name stone', () => {
+    const fleet = createShuttleFleet(true);
+    const west = fleet.units[1];
+    const tree = { x: -313, z: 333, outerRing: 3.7 };
+    // Nose-north / tail-south beside the tree, west of it on the paved plaza.
+    expect(west.view().heading).toBeCloseTo(Math.PI, 5);
+    expect(west.view().x).toBeLessThan(tree.x - 3.7);
+    expect(west.view().z).toBeCloseTo(tree.z, 5);
+    const halfWidth = 1.95, halfLength = 5.45;
+    const bus = {
+      minX: west.view().x - halfWidth, maxX: west.view().x + halfWidth,
+      minZ: west.view().z - halfLength, maxZ: west.view().z + halfLength,
+    };
+    // Clear of the tree's outer light ring, and well clear of the stone / planted
+    // belt (stone x -306.4..-277.6, z 320.6..323.5).
+    const nearX = Math.max(bus.minX, Math.min(tree.x, bus.maxX));
+    const nearZ = Math.max(bus.minZ, Math.min(tree.z, bus.maxZ));
+    expect(Math.hypot(nearX - tree.x, nearZ - tree.z)).toBeGreaterThan(tree.outerRing);
+    expect(bus.maxX).toBeLessThan(-306.4 - 2);
+    expect(bus.minZ).toBeGreaterThan(327.1);
+    // From the gate arrival view and the plaza / photo viewpoints in front of the
+    // tree, no sightline to the school-name stone passes through the parked bus.
+    const box = new THREE.Box3(
+      new THREE.Vector3(bus.minX, 0, bus.minZ),
+      new THREE.Vector3(bus.maxX, 3.6, bus.maxZ),
+    );
+    const viewers: [number, number, number][] = [
+      [-264, 2.41, 336.3], [-298, 2.36, 341], [-310, 3, 350], [-318, 3, 351],
+    ];
+    const stoneFace: [number, number, number][] = [
+      [-305.8, 5.3, 323.4], [-298, 5.3, 323.4], [-286, 5.3, 323.4], [-278.2, 5.3, 323.4],
+    ];
+    for (const view of viewers) for (const point of stoneFace) {
+      const origin = new THREE.Vector3(...view);
+      const ray = new THREE.Ray(origin, new THREE.Vector3(...point).sub(origin).normalize());
+      expect(ray.intersectBox(box, new THREE.Vector3()), `视线被摆渡车挡住 ${view} -> ${point}`).toBeNull();
+    }
+    fleet.dispose();
+  });
+
+  it('gives every shuttle four detailed spoked wheels that stay still while parked or on display', () => {
+    const fleet = createShuttleFleet(false);
+    const [east, west, cruise] = fleet.units;
+    const spins = (unit: typeof east) => {
+      const list: THREE.Object3D[] = [];
+      unit.group.traverse(o => { if (o.name.startsWith('shuttle-wheel-spin-')) list.push(o); });
+      return list;
+    };
+    expect(spins(east)).toHaveLength(4);
+    for (const unit of fleet.units) {
+      for (const spin of spins(unit)) {
+        const names: string[] = [];
+        spin.traverse(o => { if (o.name) names.push(o.name); });
+        for (const part of ['shuttle-wheel-tyre', 'shuttle-wheel-sidewall', 'shuttle-wheel-dish', 'shuttle-wheel-rim-lip', 'shuttle-wheel-hub', 'shuttle-wheel-hub-badge']) {
+          expect(names, `${unit.group.uuid} 缺少 ${part}`).toContain(part);
+        }
+        expect(names.filter(n => n === 'shuttle-wheel-spoke')).toHaveLength(10);
+        expect(names.filter(n => n === 'shuttle-wheel-nut')).toHaveLength(10);
+      }
+    }
+    // Front wheels keep their own steering pivots.
+    expect(west.group.getObjectByName('shuttle-steer-front-left')).toBeDefined();
+    expect(west.group.getObjectByName('shuttle-steer-front-right')).toBeDefined();
+    // Parked service bus + west display bus: wheels and body stay perfectly still.
+    const parkedWheels = [...spins(east), ...spins(west)].map(s => s.rotation.x);
+    for (let i = 0; i < 120; i++) fleet.update(STEP, i * STEP, 0);
+    [...spins(east), ...spins(west)].forEach((spin, i) => expect(spin.rotation.x).toBe(parkedWheels[i]));
+    expect(west.group.rotation.z).toBe(0);
+    expect(west.group.rotation.x).toBe(0);
+    expect(east.group.rotation.z).toBe(0);
+    // Cruising shuttles are driving, so their wheels roll in proportion to travel.
+    expect(spins(cruise).every(spin => Math.abs(spin.rotation.x) > .5)).toBe(true);
+    expect(spins(cruise).every(spin => spin.rotation.x === spins(cruise)[0].rotation.x)).toBe(true);
+    fleet.dispose();
+  });
+
+  it('starts rolling the wheels only after departure, freezes them at a stop and resumes when driving again', () => {
+    const fleet = createShuttleFleet(false);
+    const east = fleet.units[0];
+    const spin = () => east.group.getObjectByName('shuttle-wheel-spin-front-left') as THREE.Object3D;
+    boardAtGate(fleet);
+    // Still boarding with the doors open: no wheel movement yet.
+    expect(spin().rotation.x).toBe(0);
+    run(fleet, 60, s => s.phase === 'driving' && s.speedKmh > 0);
+    const rolling = spin().rotation.x;
+    expect(Math.abs(rolling)).toBeGreaterThan(.05);
+    // Reach the first stop (library), watch the driving -> dwelling switch.
+    run(fleet, 4000, s => s.phase === 'dwelling');
+    const stoppedAt = spin().rotation.x;
+    // 1 second held at the stop (library dwell is 3.2s): rotation must not change at all.
+    for (let i = 0; i < 20; i++) fleet.update(STEP, 200 + i * STEP, 0);
+    expect(east.phase).toBe('dwelling');
+    expect(spin().rotation.x).toBe(stoppedAt);
+    expect(east.group.rotation.z).toBe(0);
+    // After the dwell the bus drives on and the wheels start turning again.
+    run(fleet, 80, s => s.phase === 'driving' && s.speedKmh > 0);
+    expect(Math.abs(spin().rotation.x - stoppedAt)).toBeGreaterThan(.05);
     fleet.dispose();
   });
 
@@ -247,6 +352,31 @@ describe('campus shuttle fleet', () => {
     expect(fleet.units.filter(unit => unit.called).length).toBe(0);
     expect(left.frames).toBeGreaterThanOrEqual(1198);
     expect(left.frames).toBeLessThanOrEqual(1203);
+    fleet.dispose();
+  });
+
+  it('never skips a station while answering a call', () => {
+    const fleet = createShuttleFleet(true);
+    // A distant stop: the answering shuttle must serve every stand on the way.
+    expect(fleet.call(-214, 306)).toBe(true);
+    const answering = fleet.units.find(unit => unit.called)!;
+    const start = answering.stopIndex;
+    const expected = shuttleStops.slice(start, 7).map(stop => stop.name);
+    expect(expected.length).toBeGreaterThanOrEqual(3);
+    const seen: string[] = [];
+    let last = '';
+    for (let i = 0; i < 16000; i++) {
+      fleet.update(STEP, i * STEP, 0, -214, 306);
+      if (answering.phase === 'dwelling') {
+        const name = answering.status().nextStop;
+        if (name !== last) { last = name; seen.push(name); }
+        if (answering.waiting) break;
+      }
+    }
+    expect(answering.waiting).toBe(true);
+    expect(seen.slice(0, expected.length)).toEqual(expected);
+    // Every intermediate stand was actually stopped at, not driven through.
+    expect(seen.slice(0, -1).every(name => expected.includes(name))).toBe(true);
     fleet.dispose();
   });
 

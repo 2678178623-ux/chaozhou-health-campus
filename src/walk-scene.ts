@@ -27,9 +27,13 @@ import { createThiefFlightScene } from './thief-flight-scene';
 import { DORM_CHARACTER_DEFS, DORM_WORLD, FLIGHT, STATE_LABELS } from './thief-flight';
 import { addFacadeSign } from './facade-sign';
 import { createCampusFriends } from './campus-friends';
+import { EMPTY_CROWD_VIEW, type CampusCrowd } from './campus-crowd';
+import type { CombatEvent } from './combat-types';
 import { createShuttleFleet, type Shuttle } from './shuttle';
+import { createShuttleStations } from './shuttle-stations';
 import { ShuttlePassengerCamera } from './shuttle-camera';
 import { createChristmasGiftShow } from './christmas-gifts';
+import { createChristmasTreeChime } from './christmas-sound';
 import { createLifeStreet } from './life-street';
 import { onHallPlinth } from './canteen-halls';
 import { removeTrafficAgent, upsertTrafficAgent } from './traffic-awareness';
@@ -269,7 +273,9 @@ function createMascotStudent(id: PlayerCharacterId, reduced: boolean, name: stri
 
 export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground:(x:number,z:number)=>number,
   reduced:boolean, report?:(status:WalkStatus)=>void, playerCharacter: PlayerCharacterId = 'student', demolitionTargets:DemolitionTarget[]=[],
-  resync?:(x:number,z:number,yaw:number)=>void, onShot?:ShotCallback){
+  resync?:(x:number,z:number,yaw:number)=>void, onShot?:ShotCallback,
+  probeCrowd?:(origin:T.Vector3,direction:T.Vector3,weapon:DemolitionWeapon,maxDistance:number)=>number|null,
+  crowd?:CampusCrowd){
   const group=new T.Group();
   group.name='campus-student-life';
   let student=createMascotStudent(playerCharacter,reduced,'student-player');
@@ -351,9 +357,15 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
   let friends: ReturnType<typeof createCampusFriends>;
   // 自由持械开火时把弹道交给合并玩法判定：命中空中的偷外卖者会削减其飞行稳定度并迫降。
   const demolition=createCampusDemolition(demolitionTargets,reduced,ground,weaponAnchor,(origin,direction,weapon,maxDistance)=>{
-    const friendHit=friends.hitByWeapon(origin,direction,weapon,maxDistance);
-    let nearestActorDistance=friendHit?.distance;
-    const roadHit=onShot?.(origin,direction,weapon,Math.min(maxDistance,nearestActorDistance??maxDistance));
+    // 好友、路上人群与空中的偷外卖者共用一条弹道：先探测人群，再让好友只在更近处命中，
+    // 最后把剩余射程交给世界回调去命中人群并处理空中的偷外卖者。
+    const crowdProbe=crowd&&probeCrowd?probeCrowd(origin,direction,weapon,maxDistance):null;
+    let nearestActorDistance=crowdProbe??undefined;
+    const actorLimit=Math.min(maxDistance,nearestActorDistance??maxDistance);
+    const friendHit=friends.hitByWeapon(origin,direction,weapon,actorLimit);
+    if(friendHit&&typeof friendHit.distance==='number')nearestActorDistance=Math.min(nearestActorDistance??Infinity,friendHit.distance);
+    const shotLimit=Math.min(maxDistance,friendHit&&typeof friendHit.distance==='number'?friendHit.distance:maxDistance);
+    const roadHit=onShot?.(origin,direction,weapon,shotLimit);
     if(typeof roadHit==='number'&&Number.isFinite(roadHit))nearestActorDistance=Math.min(nearestActorDistance??Infinity,roadHit);
     const s=lunchTheft.state;
     if(s.flightEnabled&&s.phase==='chasing'&&!s.thiefDowned&&s.thiefAltitude>.35&&thief.group.visible){
@@ -378,7 +390,10 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
   const gateSecurity=createGateSecurity(reduced);
   friends=createCampusFriends(ground,reduced);
   const fleet=createShuttleFleet(reduced,ground);
+  const stations=createShuttleStations(ground,reduced);
   const christmasGifts=createChristmasGiftShow(ground);
+  // 靠近圣诞树自动响铃儿响叮当（两棵相邻则升级为双声部）；远离后重新武装。
+  const christmasChime=createChristmasTreeChime();
   // 潮卫校园生活街：第一食堂与第二食堂一层室内的黄昏市集（工夫茶铺 / 甘草水果车 / 潮味粿条 / 草坪音乐角）。
   const lifeStreet=createLifeStreet(ground,reduced);
   const lunchTheft=createLunchTheftChallenge();
@@ -515,7 +530,7 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
   const light=new T.PointLight('#fff0ca',0,20,1.55);
   const lamp=new T.SpotLight('#ffefc6',0,18,.45,.78,1.5);
   lamp.visible=false;
-  group.add(welcome.group,shop.group,soccer.group,basketball.group,snowball.group,sprint.group,demolition.group,dormGatling.group,student.group,shadow,light,lamp,lamp.target,cats.group,access.group,friends.group,gateSecurity.group,fleet.group,christmasGifts.group,lifeStreet.group,lunchRack,deliveryPerson.group,thief.group,thiefShadow,flightXiaolin.group,thiefFlight.group);
+  group.add(welcome.group,shop.group,soccer.group,basketball.group,snowball.group,sprint.group,demolition.group,dormGatling.group,student.group,shadow,light,lamp,lamp.target,cats.group,access.group,friends.group,gateSecurity.group,fleet.group,stations.group,christmasGifts.group,lifeStreet.group,lunchRack,deliveryPerson.group,thief.group,thiefShadow,flightXiaolin.group,thiefFlight.group);
   shadeAt(thiefFlight.group,DORM_CHARACTER_DEFS[1].x,ground(DORM_CHARACTER_DEFS[1].x,DORM_CHARACTER_DEFS[1].z)+.018,DORM_CHARACTER_DEFS[1].z,1.4,1.2);
   const mapCanvas=document.querySelector<HTMLCanvasElement>('#walk-map');
   const map=mapCanvas ? createWalkMap(mapCanvas,routes) : null;
@@ -649,6 +664,7 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     student.group.visible=shadow.visible=false; light.intensity=0;
     treatTube.visible=false;cats.cancelTreat();
     lifeStreet.cancel();
+    christmasChime.reset();
   }
   stop();
   function step(pose:CameraPose|null, camera:T.PerspectiveCamera, dt:number, time:number, night:number, ride:Ride|null=null, focusCat?:string, selected:VehicleKind=defaultVehicle) {
@@ -656,6 +672,7 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     const sdt=Math.min(Math.max(dt,0),.05);
     christmasGifts.update(sdt);
     const shuttleInfo=fleet.update(dt,time,night,anim?anim.x:poseX,anim?anim.z:poseZ);
+    stations.update(fleet,sdt,time,night);
     if (!pose) {
       removeTrafficAgent('local-player');
       if(active)stop();
@@ -913,6 +930,7 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     const thiefNear=thiefVisible&&lunchState.phase==='chasing'&&lunchState.thiefAltitude<=.8
       &&Math.hypot(x-lunchState.thief.x,z-lunchState.thief.z)<=thiefReach;
     const christmasNear=!ride&&!onShuttle&&!anim&&!!christmasGifts.near(x,z);
+    if(!ride&&!onShuttle&&!anim)christmasChime.step(x,z);
     // 生活街的四组活动优先于圣诞树（两者在图书馆前广场相邻）。
     const lifeSpot=!ride&&!onShuttle&&!anim?lifeStreet.near(x,z):null;
     activity=thiefNear?'thief':catId?'cat'
@@ -1025,7 +1043,13 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
       altitude:ch.altitude,x:ch.x,z:ch.z,forcedLanding:ch.forcedLanding,stashed:ch.stashed,moving:ch.moving,
     }:null;
     const checks=thiefFlight.selfChecks();
+    const combatEvents:CombatEvent[]=[
+      ...friends.drainEvents(),
+      ...(crowd?.drainEvents()??[]),
+    ];
+    const crowdView=crowd?crowd.view(playerX,playerZ,playerHeading):EMPTY_CROWD_VIEW;
     report?.({x,z,heading,firstPerson,activity,friend:friendNear,penalty,basketball:basketball.state,snowball:snowballState,lunchTheft:lunchState,sprint:sprintState,riding,vehicle:currentKind,shuttle:shuttleInfo,catId,catTreat,
+      crowd:crowdView,combatEvents,
       speedKmh:Math.round((ride?.speed??0)*2.4),braking:ride?.braking??false,demolition:demolitionState,dormGatling:dormGatlingState,
       thiefFlight:{
         active:thiefFlight.active,selectedId:thiefFlight.selectedId,world:thiefFlight.world,
@@ -1058,9 +1082,20 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     changeView(){firstPerson=!firstPerson;},
     greet(){wave=2.5;},
     punchFriend(){
-      if(!active||riding||anim||snowball.inMatch||sprint.group.visible||demolition.state.armed||dormGatling.state.active)return null;
-      const result=friends.punch(playerX,playerZ,playerHeading);
-      if(result){playerGesture='punch';playerGestureAt=sceneTime;}
+      if(!active||riding||anim||snowball.inMatch||sprint.group.visible||dormGatling.state.active)return null;
+      // 拆除挑战期间双手持械；自由持械时按 P 会先收起武器，直接用拳头。
+      if(demolition.state.armed&&!demolition.state.freeCarry)return null;
+      if(demolition.state.freeCarry)demolition.holster();
+      const friendDistance=friends.punchDistance(playerX,playerZ,playerHeading);
+      const crowdProbe=crowd?.probePunch(playerX,playerZ,playerHeading)??null;
+      let result=null;
+      if(crowdProbe&&(friendDistance===null||crowdProbe.distance<friendDistance)){
+        result=crowd!.punch(playerX,playerZ,playerHeading)??(friendDistance!==null?friends.punch(playerX,playerZ,playerHeading):null);
+      }else if(friendDistance!==null){
+        result=friends.punch(playerX,playerZ,playerHeading)??(crowdProbe?crowd!.punch(playerX,playerZ,playerHeading):null);
+      }
+      // 即使挥空也播放出拳动作，让玩家确认拳头已经挥出。
+      playerGesture='punch';playerGestureAt=sceneTime;
       return result;
     },
     greetSecurity(){access.greet();},
@@ -1091,6 +1126,8 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     get access(){return access;},
     get shuttleAboard(){return fleet.aboard;},
     get shuttleStatus(){return fleet.status();},
+    /** Station signs, queue bays and their live queuing passengers. */
+    get shuttleStations(){return stations.stations;},
     /** True while the walker is auto-walking to a door, climbing aboard or stepping out. */
     get shuttleAnimating(){return !!anim;},
     callShuttle(){return !anim&&!fleet.aboard&&active?fleet.call(playerX,playerZ):false;},
@@ -1165,7 +1202,7 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     },
     dispose(){
       removeTrafficAgent('local-player');
-      map?.dispose();student.dispose();friends.dispose();fleet.dispose();christmasGifts.dispose();lifeStreet.dispose();deliveryPerson.dispose();thief.dispose();flightXiaolin.dispose();thiefFlight.dispose();welcome.dispose();shop.dispose();soccer.dispose();basketball.dispose();snowball.dispose();sprint.dispose();demolition.dispose();dormGatling.dispose();cats.dispose();access.dispose();gateSecurity.dispose();
+      map?.dispose();student.dispose();friends.dispose();fleet.dispose();stations.dispose();christmasGifts.dispose();lifeStreet.dispose();deliveryPerson.dispose();thief.dispose();flightXiaolin.dispose();thiefFlight.dispose();welcome.dispose();shop.dispose();soccer.dispose();basketball.dispose();snowball.dispose();sprint.dispose();demolition.dispose();dormGatling.dispose();cats.dispose();access.dispose();gateSecurity.dispose();
       shadow.geometry.dispose();shadow.material.map?.dispose();shadow.material.dispose();shadeMaterial.dispose();
       treatTube.traverse(object=>{if(!(object instanceof T.Mesh))return;object.geometry.dispose();
         if(Array.isArray(object.material))object.material.forEach(material=>material.dispose());else object.material.dispose();});

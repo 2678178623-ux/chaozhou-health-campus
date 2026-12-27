@@ -43,44 +43,44 @@ export type ShuttleOptions = {
 export type ShuttleView = { x: number; z: number; floor: number; heading: number };
 
 /** Park on the plaza just inside the monumental gate, doors facing the arrivals. */
-export const shuttlePark: ShuttleView = { x: 349, z: -145, floor: .09, heading: 0 };
-const BOARD_RADIUS = 11;
+export const shuttlePark: ShuttleView = { x: 349, z: -148, floor: .09, heading: 0 };
+const BOARD_RADIUS = 14;
 
 /** Every walk place gets a call: the loop starts and ends at the gate, and the
  *  closing gate stop doubles as the terminus where the bus parks again. */
 type Stop = { name: string; at: [number, number]; place: string; dwell: number };
 const stops: Stop[] = [
-  { name: '牌楼校门', place: 'main-gate', at: [349, -145], dwell: 1.4 },
-  { name: '图书馆', place: 'library', at: [236, -127], dwell: 1.6 },
-  { name: '实训楼③', place: 'training-3', at: [112.3, 142], dwell: 1.0 },
-  { name: '景观山', place: 'hill', at: [-18, 122], dwell: 1.0 },
-  { name: '实训楼②', place: 'training-2', at: [-29.5, 48.5], dwell: 1.0 },
-  { name: '实训楼①', place: 'training-1', at: [-18, -10.8], dwell: 1.0 },
-  { name: '培训中心', place: 'training-center', at: [-214, 306], dwell: 1.0 },
-  { name: '校名石校门', place: 'gate', at: [-288.3, 316.5], dwell: 1.4 },
-  { name: '羽毛球场', place: 'badminton-court', at: [-241.5, -45], dwell: 1.0 },
-  { name: '室外球场', place: 'courts', at: [-240.5, -61], dwell: 1.0 },
-  { name: '足球场', place: 'stadium', at: [-251.6, 56], dwell: 1.0 },
-  { name: '体育馆', place: 'gym', at: [-354, 193], dwell: 1.0 },
-  { name: '学生宿舍①', place: 'dorm-1', at: [-112, -312.4], dwell: 1.0 },
-  { name: '学生宿舍④', place: 'dorm-4', at: [-32, -312.4], dwell: 1.0 },
-  { name: '学生宿舍⑦', place: 'dorm-7', at: [48, -312.4], dwell: 1.0 },
-  { name: '学生宿舍③', place: 'dorm-3', at: [-110, -457], dwell: 1.0 },
-  { name: '学生宿舍⑥', place: 'dorm-6', at: [-30, -457], dwell: 1.0 },
-  { name: '学生宿舍⑨', place: 'dorm-9', at: [50, -457], dwell: 1.0 },
-  { name: '教师宿舍', place: 'staff-dorm', at: [128, -393.5], dwell: 1.0 },
-  { name: '学生宿舍⑩', place: 'dorm-10', at: [120, -386.9], dwell: 1.0 },
-  { name: '学生宿舍⑧', place: 'dorm-8', at: [50, -385.4], dwell: 1.0 },
-  { name: '学生宿舍⑤', place: 'dorm-5', at: [-30, -385.4], dwell: 1.0 },
-  { name: '学生宿舍②', place: 'dorm-2', at: [-112, -385.4], dwell: 1.0 },
-  { name: '教学楼', place: 'teaching', at: [-134, -182], dwell: 1.0 },
-  { name: '第一饭堂', place: 'canteen-1', at: [10, -225], dwell: 1.0 },
-  { name: '实训楼⑥', place: 'training-6', at: [305.4, -180], dwell: 1.0 },
-  { name: '实训楼⑤', place: 'training-5', at: [304.6, -62], dwell: 1.0 },
-  { name: '实训楼④', place: 'training-4', at: [199.4, 38], dwell: 1.0 },
-  { name: '第二饭堂', place: 'canteen-2', at: [307, -356], dwell: 1.0 },
-  { name: '行政后勤楼', place: 'admin', at: [307, -272], dwell: 1.0 },
-  { name: '牌楼校门', place: 'main-gate', at: [349, -145], dwell: 1.4 },
+  { name: '牌楼校门', place: 'main-gate', at: [349, -148], dwell: 4.0 },
+  { name: '图书馆', place: 'library', at: [236, -127], dwell: 3.6 },
+  { name: '实训楼③', place: 'training-3', at: [112.3, 142], dwell: 3.6 },
+  { name: '景观山', place: 'hill', at: [-18, 122], dwell: 3.6 },
+  { name: '实训楼②', place: 'training-2', at: [-29.5, 48.5], dwell: 3.6 },
+  { name: '实训楼①', place: 'training-1', at: [-18, -10.8], dwell: 3.6 },
+  { name: '培训中心', place: 'training-center', at: [-214, 306], dwell: 3.6 },
+  { name: '校名石校门', place: 'gate', at: [-272.5, 305.8], dwell: 4.0 },
+  { name: '羽毛球场', place: 'badminton-court', at: [-241.5, -45], dwell: 3.6 },
+  { name: '室外球场', place: 'courts', at: [-240.5, -61], dwell: 3.6 },
+  { name: '足球场', place: 'stadium', at: [-251.6, 56], dwell: 3.6 },
+  { name: '体育馆', place: 'gym', at: [-354, 193], dwell: 3.6 },
+  { name: '学生宿舍①', place: 'dorm-1', at: [-138, -312.4], dwell: 3.6 },
+  { name: '学生宿舍④', place: 'dorm-4', at: [-12, -312.4], dwell: 3.6 },
+  { name: '学生宿舍⑦', place: 'dorm-7', at: [71, -312.4], dwell: 3.6 },
+  { name: '学生宿舍③', place: 'dorm-3', at: [-110, -457], dwell: 3.6 },
+  { name: '学生宿舍⑥', place: 'dorm-6', at: [-30, -457], dwell: 3.6 },
+  { name: '学生宿舍⑨', place: 'dorm-9', at: [50, -457], dwell: 3.6 },
+  { name: '教师宿舍', place: 'staff-dorm', at: [128, -393.5], dwell: 3.6 },
+  { name: '学生宿舍⑩', place: 'dorm-10', at: [120, -386.9], dwell: 3.6 },
+  { name: '学生宿舍⑧', place: 'dorm-8', at: [50, -385.4], dwell: 3.6 },
+  { name: '学生宿舍⑤', place: 'dorm-5', at: [-30, -385.4], dwell: 3.6 },
+  { name: '学生宿舍②', place: 'dorm-2', at: [-112, -385.4], dwell: 3.6 },
+  { name: '教学楼', place: 'teaching', at: [-134, -182], dwell: 3.6 },
+  { name: '第一饭堂', place: 'canteen-1', at: [10, -225], dwell: 3.6 },
+  { name: '实训楼⑥', place: 'training-6', at: [305.4, -180], dwell: 3.6 },
+  { name: '实训楼⑤', place: 'training-5', at: [304.6, -62], dwell: 3.6 },
+  { name: '实训楼④', place: 'training-4', at: [199.4, 38], dwell: 3.6 },
+  { name: '第二饭堂', place: 'canteen-2', at: [307, -356], dwell: 3.6 },
+  { name: '行政后勤楼', place: 'admin', at: [307, -272], dwell: 3.6 },
+  { name: '牌楼校门', place: 'main-gate', at: [349, -148], dwell: 4.0 },
 ];
 /** Public copy of the timetable for tests, the HUD and the guide map. */
 export const shuttleStops: ReadonlyArray<Stop> = stops;
@@ -92,7 +92,9 @@ export const shuttleStationCount = stops.length - 1;
 // and the canal road -> gate bay. Lanes are hugged so the bus never clips a
 // building; see tools/check_route.mjs for the clearance check.
 const route: [number, number][] = [
-  [349, -145], [349, -137], [349, -129], [347, -127.2], [338, -127.2], [318, -127.2], [296, -127.2],
+  [349, -148], [349, -146.9], [350.6, -144.6], [353, -142.4], [356, -141.0], [359, -140.2],
+  [360.6, -138.4], [360.8, -135.6], [360.2, -132.8], [358.6, -129.6], [355.2, -127.2], [350.4, -126.2],
+  [344, -126.2], [336, -126.7], [322, -127.2], [296, -127.2],
   [270, -127.2], [252, -127.2], [236, -127], [218, -126.5], [196, -125.5], [176, -125], [163, -123],
   [154, -116], [150, -106], [150, -92], [149, -80], [145, -66], [139, -52], [129, -38],
   [120, -25], [114, -13], [112.3, -2], [112.2, 20], [112.2, 50], [112.2, 90], [112.2, 128],
@@ -106,9 +108,10 @@ const route: [number, number][] = [
   [116.1, 180], [116.1, 198], [116.6, 207], [113.6, 212.6], [104, 213.4], [70, 213.4], [40, 213.4],
   [10, 213.4], [-20, 213.4], [-44, 213.4], [-60, 212.8], [-70, 211], [-88, 210.8], [-110, 210.6],
   [-132, 210.6], [-144, 211], [-146, 226], [-146, 252], [-146, 278], [-146, 296], [-147.5, 302.5],
-  [-156, 305.6], [-172, 306], [-214, 306], [-240, 306], [-262, 306], [-276, 306.6], [-285, 310.5],
-  [-288.3, 316.5], [-287, 323], [-281.5, 328.5], [-275.5, 327], [-271.6, 320], [-271.6, 311], [-274, 303],
-  [-280, 297], [-284, 290], [-284, 266], [-284, 240], [-284, 216], [-284, 201], [-279, 196.2],
+  [-156, 305.6], [-172, 306], [-214, 306], [-240, 306], [-262, 305.8], [-272.5, 305.8],
+  // 校名石校门：干道南侧的港湾式停靠点，过站后沿弧线转向南侧生活区，不进入校门安检通道。
+  [-277.6, 305.2], [-281.8, 303], [-283.8, 298.6], [-284, 292], [-284, 286], [-284, 266], [-284, 240],
+  [-284, 216], [-284, 201], [-279, 196.2],
   [-266, 194.8], [-254, 194.4], [-247.5, 193.2], [-244, 180], [-244, 150], [-244, 110], [-244, 70],
   [-244, 34], [-245.4, 10], [-245.6, -4], [-245.2, -16], [-244.2, -24], [-243.2, -32], [-242.2, -40],
   [-241.5, -45], [-240.8, -53], [-240.5, -61], [-240.6, -63.2], [-241.8, -64.8], [-244, -64.8], [-246.4, -62.6],
@@ -128,8 +131,8 @@ const route: [number, number][] = [
   [-184, -458.6], [-170, -457], [-148, -457], [-130, -457], [-110, -457], [-72, -457], [-52, -457],
   [-30, -457], [8, -457], [28, -457], [50, -457], [70, -457], [84, -457.4], [90, -455.5],
   [93, -449], [93.5, -435], [93.5, -418], [94.5, -404], [98, -396], [104, -393.5], [114, -393.5],
-  [128, -393.5], [140, -393.5], [147, -393], [152.5, -391], [155.5, -386.5], [153, -382.6], [147.5, -382.2],
-  [141, -384.8], [134, -386.6], [120, -386.9], [108, -387], [100, -387.2], [93, -386.8], [82, -385.8],
+  [128, -393.5], [140, -393.5], [149, -392.8], [156.5, -390.6], [161.5, -387], [162.6, -383.6], [158.5, -383.2],
+  [152, -384.8], [144, -385.6], [136, -386.3], [120, -386.9], [108, -387], [100, -387.2], [93, -386.8], [82, -385.8],
   [70, -385.4], [50, -385.4], [12, -385.4], [-8, -385.4], [-30, -385.4], [-72, -385.4], [-92, -385.4],
   [-112, -385.4], [-146, -385.4], [-163, -385.4], [-173, -385.2], [-179.4, -384], [-182.4, -381], [-183.4, -376],
   [-183.5, -366], [-183.5, -340], [-183.5, -305], [-183.5, -275], [-183.5, -256], [-183.3, -245], [-181.5, -235],
@@ -139,18 +142,79 @@ const route: [number, number][] = [
   [180, -225], [192, -225], [199, -226], [220, -225], [250, -225], [278, -225], [296, -225.4],
   [301.5, -223], [304.8, -216], [305.2, -203], [305.4, -180], [305.2, -162], [304.8, -140], [304.6, -118],
   [304.6, -96], [304.6, -62], [304.6, -36], [304.6, -10], [304.6, 16], [304.6, 42], [304.6, 64],
-  [303.6, 79], [299, 84.8], [293, 85.5], [280, 85.5], [262, 85.4], [240, 85.4], [220, 85.4],
-  [208, 85.2], [200.5, 84.5], [199.4, 76], [199.4, 62], [199.4, 50], [199.4, 38], [199.4, 22],
+  [303.6, 79], [299, 84.8], [293, 85.5], [280, 85.5], [262, 85.4], [240, 85.4], [220, 85.4],  [208, 85.2], [200.5, 84.5], [199.4, 76], [199.4, 62], [199.4, 50], [199.4, 38], [199.4, 22],
   [199.4, 6], [199.4, -6], [199, -13], [199, -30], [199, -52], [199, -82], [199.4, -102],
   [200.6, -113], [201, -126], [200.6, -142], [199.6, -162], [199, -178], [199, -200], [199, -225],
   [199, -250], [199, -280], [199, -310], [199, -340], [199, -366], [199, -386], [199, -398],
   [201.5, -411], [208, -424], [221, -434], [238, -440], [256, -441.5], [274, -438], [289, -429],
   [298, -416], [304, -403], [307, -393], [307, -386], [307, -372], [307, -356], [307, -332],
   [307, -308], [307, -288], [307, -272], [307, -252], [307, -236], [309.2, -219], [309.2, -200],
-  [309.3, -172], [309.4, -152], [309.5, -138], [309.8, -129], [312.5, -124.8], [318, -122.8], [326, -122.8],
-  [334, -122.8], [342, -122.8], [347.5, -125], [351, -130], [352.2, -137], [352.6, -143], [350.6, -146.6],
-  [349, -145],
+  [309.3, -172], [309.4, -152], [309.5, -141], [310.2, -132.4], [313, -126.2], [318, -124.6], [326, -124.4],
+  [334, -124.4], [341, -124.4], [346.4, -125.6], [351.6, -128.4], [354.8, -132.8], [355.4, -138],
+  [355.2, -142.2], [354.2, -145.2], [352.2, -147.2], [350.4, -147.9], [349, -148],
 ];
+
+/** World-space station pose: bus centre at the stop, heading and open-door frame. */
+export type ShuttleStopGeometry = {
+  index: number; name: string; place: string; dwell: number;
+  x: number; z: number; heading: number;
+  /** Door centre and outward unit normal from the bus body. */
+  door: { x: number; z: number; nx: number; nz: number };
+  /** Forward unit vector of a bus standing at the stop. */
+  forward: { x: number; z: number };
+};
+
+let stopGeometryCache: ShuttleStopGeometry[] | null = null;
+
+/** Station poses for every timetable stop, sampled from the same spline the shuttles drive. */
+export function shuttleStopGeometry(): ShuttleStopGeometry[] {
+  if (stopGeometryCache) return stopGeometryCache;
+  const curve = new THREE.CatmullRomCurve3(route.map(([x, z]) => new THREE.Vector3(x, 0, z)), false, 'centripetal', .5);
+  curve.arcLengthDivisions = 4000;
+  const pts = curve.getSpacedPoints(2800);
+  const nearestIndex = ([x, z]: [number, number]) => {
+    let best = 1, d = Infinity;
+    for (let i = 1; i < pts.length - 1; i++) {
+      const dd = (pts[i].x - x) ** 2 + (pts[i].z - z) ** 2;
+      if (dd < d) { d = dd; best = i; }
+    }
+    return best;
+  };
+  const geometry: ShuttleStopGeometry[] = [];
+  stops.forEach((stop, index) => {
+    if (index === 0) {
+      const [a, b] = [route[0], route[1]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const dx = (b[0] - a[0]) / len, dz = (b[1] - a[1]) / len;
+      const heading = Math.atan2(dx, dz);
+      geometry.push({
+        index, name: stop.name, place: stop.place, dwell: stop.dwell,
+        x: stop.at[0], z: stop.at[1], heading,
+        door: { x: stop.at[0] - 1.8 * Math.cos(heading) + 1.55 * dx, z: stop.at[1] + 1.8 * Math.sin(heading) + 1.55 * dz, nx: -Math.cos(heading), nz: Math.sin(heading) },
+        forward: { x: dx, z: dz },
+      });
+      return;
+    }
+    if (index === stops.length - 1) {
+      geometry.push({ ...geometry[0], index, name: stop.name, place: stop.place, dwell: stop.dwell });
+      return;
+    }
+    const idx = nearestIndex(stop.at);
+    const a = pts[Math.max(0, idx - 2)], b = pts[Math.min(pts.length - 1, idx + 2)];
+    const len = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const dx = (b.x - a.x) / len, dz = (b.z - a.z) / len;
+    const heading = Math.atan2(dx, dz);
+    const px = pts[idx].x, pz = pts[idx].z;
+    geometry.push({
+      index, name: stop.name, place: stop.place, dwell: stop.dwell,
+      x: px, z: pz, heading,
+      door: { x: px - 1.8 * Math.cos(heading) + 1.55 * dx, z: pz + 1.8 * Math.sin(heading) + 1.55 * dz, nx: -Math.cos(heading), nz: Math.sin(heading) },
+      forward: { x: dx, z: dz },
+    });
+  });
+  stopGeometryCache = geometry;
+  return stopGeometryCache;
+}
 
 function signTexture(text: string, background: string, foreground: string) {
   if (typeof document === 'undefined') return null;
@@ -327,22 +391,66 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
   stepPlate.name = 'shuttle-step';
   const stepSupport = box(ink, -1.78, .62, 1.55, .1, .22, 1.3);
   stepSupport.name = 'shuttle-step-support';
-  // Wheels: dark tyres, pale rims and a hubcap each. Front axles get a separate
+  // Wheels: rounded rubber tyres with a lighter sidewall, a recessed alloy dish,
+  // chrome rim lip, five radial spokes, lug nuts and a jade centre cap. The
+  // spokes / nuts make rolling readable, and front axles keep a separate
   // steering pivot so the visible wheels turn before the body follows the bend.
+  const WHEEL_RADIUS = .68;
+  const wheelSteel = new THREE.MeshStandardMaterial({ color: '#d9e3e2', roughness: .32, metalness: .58 });
+  const wheelDish = new THREE.MeshStandardMaterial({ color: '#3a484f', roughness: .62, metalness: .25 });
+  const wheelSidewall = new THREE.MeshStandardMaterial({ color: '#2f3c43', roughness: .9, side: THREE.DoubleSide });
+  materials.push(wheelSteel, wheelDish, wheelSidewall);
+  const tyreGeometry = track(new THREE.LatheGeometry([
+    new THREE.Vector2(.44, -.17), new THREE.Vector2(.6, -.18), new THREE.Vector2(.67, -.15),
+    new THREE.Vector2(WHEEL_RADIUS, -.09), new THREE.Vector2(WHEEL_RADIUS, .09),
+    new THREE.Vector2(.67, .15), new THREE.Vector2(.6, .18), new THREE.Vector2(.44, .17),
+  ], 24));
+  const sidewallGeometry = track(new THREE.RingGeometry(.41, .64, 28));
+  const rimLipGeometry = track(new THREE.TorusGeometry(.405, .042, 9, 28));
+  const dishGeometry = track(new THREE.CylinderGeometry(.4, .4, .33, 24));
+  const spokeGeometry = track(new THREE.BoxGeometry(.03, .275, .082));
+  spokeGeometry.translate(0, .24, 0);
+  const nutGeometry = track(new THREE.CylinderGeometry(.033, .033, .034, 6));
+  nutGeometry.rotateZ(Math.PI / 2);
+  const hubGeometry = track(new THREE.CylinderGeometry(.105, .105, .4, 16));
+  const hubBadgeGeometry = track(new THREE.CylinderGeometry(.052, .052, .414, 12));
   const wheels: THREE.Object3D[] = [];
   const steeringPivots: THREE.Object3D[] = [];
   for (const x of [-1.72, 1.72]) for (const z of [-3.42, 3.42]) {
+    const wheelId = `${z > 0 ? 'front' : 'rear'}-${x < 0 ? 'left' : 'right'}`;
     const steerPivot = new THREE.Group();
+    steerPivot.name = `shuttle-steer-${wheelId}`;
     steerPivot.position.set(x, .76, z);
     const wheelSpin = new THREE.Group();
+    wheelSpin.name = `shuttle-wheel-spin-${wheelId}`;
     steerPivot.add(wheelSpin);
-    const tyre = new THREE.Mesh(track(new THREE.CylinderGeometry(.68, .68, .34, 20)), rubber);
-    tyre.rotation.z = Math.PI / 2; tyre.castShadow = true; wheelSpin.add(tyre);
+    const part = (geometry: THREE.BufferGeometry, material: THREE.Material, name: string, px = 0) => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = name;
+      mesh.position.x = px;
+      mesh.castShadow = true;
+      mesh.receiveShadow = false;
+      wheelSpin.add(mesh);
+      return mesh;
+    };
+    part(tyreGeometry, rubber, 'shuttle-wheel-tyre').rotation.z = Math.PI / 2;
+    part(dishGeometry, wheelDish, 'shuttle-wheel-dish').rotation.z = Math.PI / 2;
+    const hub = part(hubGeometry, chrome, 'shuttle-wheel-hub');
+    hub.rotation.z = Math.PI / 2;
+    const badge = part(hubBadgeGeometry, jade, 'shuttle-wheel-hub-badge');
+    badge.rotation.z = Math.PI / 2;
     for (const face of [-1, 1]) {
-      const rim = new THREE.Mesh(track(new THREE.CylinderGeometry(.4, .4, .36, 16)), chrome);
-      rim.rotation.z = Math.PI / 2; rim.position.x = face * .01; wheelSpin.add(rim);
-      const cap = new THREE.Mesh(track(new THREE.CylinderGeometry(.16, .16, .38, 12)), ink);
-      cap.rotation.z = Math.PI / 2; wheelSpin.add(cap);
+      const side = part(sidewallGeometry, wheelSidewall, 'shuttle-wheel-sidewall', face * .181);
+      side.rotation.y = face * Math.PI / 2;
+      part(rimLipGeometry, chrome, 'shuttle-wheel-rim-lip', face * .185).rotation.y = Math.PI / 2;
+      for (let i = 0; i < 5; i++) {
+        const angle = i * Math.PI * 2 / 5 + (face > 0 ? 0 : Math.PI / 5);
+        const spoke = part(spokeGeometry, wheelSteel, 'shuttle-wheel-spoke', face * .19);
+        spoke.rotation.x = angle;
+        const nut = part(nutGeometry, chrome, 'shuttle-wheel-nut', face * .2);
+        nut.position.y = Math.cos(angle + Math.PI / 5) * .21;
+        nut.position.z = Math.sin(angle + Math.PI / 5) * .21;
+      }
     }
     group.add(steerPivot);
     wheels.push(wheelSpin);
@@ -371,14 +479,30 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
   for (let i = 1; i < points.length; i++) cumulative.push(cumulative[i - 1] + points[i].distanceTo(points[i - 1]));
   const total = cumulative[cumulative.length - 1];
   const wrapAngle = (angle: number) => Math.atan2(Math.sin(angle), Math.cos(angle));
-  const pointHeadings = points.map((p, i) => {
-    const before = points[Math.max(0, i - 1)];
-    const after = points[Math.min(points.length - 1, i + 1)];
-    return Math.atan2(after.x - before.x, after.z - before.z);
+  // Smooth per-sample tangents (arc units per scene unit). Between samples the
+  // tangent is interpolated cubically, so the heading turns continuously instead
+  // of staying frozen for a whole ~2.5-unit sample and then snapping.
+  const tangentAt = points.map((_, i) => {
+    if (i === 0) {
+      // Use the authored first leg so the parked pose and the departure tangent
+      // agree exactly, instead of the chord to the first spaced sample (which
+      // already leans into the bay's exit bend).
+      const [a, b] = [route[0], route[1]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return { x: (b[0] - a[0]) / len, z: (b[1] - a[1]) / len };
+    }
+    if (i === points.length - 1) {
+      const [a, b] = [route[route.length - 2], route[route.length - 1]];
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return { x: (b[0] - a[0]) / len, z: (b[1] - a[1]) / len };
+    }
+    const span = cumulative[i + 1] - cumulative[i - 1] || 1;
+    return { x: (points[i + 1].x - points[i - 1].x) / span, z: (points[i + 1].z - points[i - 1].z) / span };
   });
+  const pointHeadings = tangentAt.map(t => Math.atan2(t.x, t.z));
   // Signed curvature (rad/m) is smoothed over several samples so dense bay
   // control points do not make the steering and body roll jitter frame to frame.
-  let curvature = pointHeadings.map((heading, i) => {
+  let curvature = pointHeadings.map((_, i) => {
     if (i === 0 || i === points.length - 1) return 0;
     const span = cumulative[i + 1] - cumulative[i - 1] || 1;
     return wrapAngle(pointHeadings[i + 1] - pointHeadings[i - 1]) / span;
@@ -420,6 +544,10 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
   const CORNER_LATERAL_GRIP = 3;
   const MIN_CORNER_SPEED = 5.8;
   const WHEELBASE = 6.84;
+  // Body yaw follows the path tangent with a short lag and a capped sweep rate
+  // so tight corners never whip the bus (or the passenger camera) round in a snap.
+  const HEADING_RESPONSE = 16;
+  const MAX_YAW_RATE = 2.4;
   const DOOR_CLOSED_FOR_DEPARTURE = .12;
   // Seconds a rider spends walking out of the door before the bus is ready to move on.
   const ALIGHT = 1;
@@ -438,8 +566,16 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
     if (calling) {
       if (waiting) eta = Math.ceil(Math.max(0, CALL_WAIT - waitingTime));
       else {
-        const target = stopDistances[callTarget!] + (callLap ? total : 0);
-        eta = Math.max(1, Math.ceil((target - distance) / CALL_DRIVE_SPEED));
+        const goal = callStopIndex();
+        const target = stopDistances[goal] + (callLap ? total : 0);
+        // A called shuttle still calls at every station on the way, so the ETA
+        // includes the dwell time of the stops it has not reached yet.
+        let dwell = 0;
+        for (let i = 1; i <= lastStop; i++) {
+          const at = stopDistances[i] + (callLap && i <= goal ? total : 0);
+          if (at > distance + .5 && at < target - .01) dwell += routeStops[i].dwell ?? 1.2;
+        }
+        eta = Math.max(1, Math.ceil((target - distance) / CALL_DRIVE_SPEED + dwell));
       }
     }
     return {
@@ -449,6 +585,13 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
     };
   };
   const view = (): ShuttleView => ({ x: group.position.x, z: group.position.z, floor: group.position.y, heading });
+  /** Stop index of the caller's stop; the gate (0) is served at the end of a lap (lastStop). */
+  const callStopIndex = () => callTarget === null ? -1 : callTarget === 0 ? lastStop : callTarget;
+  /** Move the timetable pointer to the stop after `index`, wrapping the gate terminus back to the library. */
+  function advanceStop(step: number) {
+    if (nextStopIndex >= lastStop) { distance = 0; nextStopIndex = 1; place(0, step); }
+    else nextStopIndex += 1;
+  }
 
   function segmentAt(at: number) {
     const d = THREE.MathUtils.clamp(at, 0, total);
@@ -461,10 +604,22 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
   }
   function sample(at: number) {
     const { i, t } = segmentAt(at);
-    const a = points[i - 1], b = points[i];
-    const before = points[Math.max(0, i - 2)], after = points[Math.min(points.length - 1, i + 1)];
-    const dx = after.x - before.x, dz = after.z - before.z;
-    return { x: THREE.MathUtils.lerp(a.x, b.x, t), z: THREE.MathUtils.lerp(a.z, b.z, t), heading: Math.atan2(dx, dz) };
+    const p0 = points[i - 1], p1 = points[i];
+    const m0 = tangentAt[i - 1], m1 = tangentAt[i];
+    const h = cumulative[i] - cumulative[i - 1] || 1;
+    // Cubic Hermite along the sample span: both the body position and its
+    // tangent (hence the heading) stay C1-continuous between samples and across
+    // the loop seam, removing the per-sample heading snaps of linear sampling.
+    const t2 = t * t, t3 = t2 * t;
+    const h00 = 2 * t3 - 3 * t2 + 1, h10 = t3 - 2 * t2 + t;
+    const h01 = -2 * t3 + 3 * t2, h11 = t3 - t2;
+    const x = h00 * p0.x + h10 * h * m0.x + h01 * p1.x + h11 * h * m1.x;
+    const z = h00 * p0.z + h10 * h * m0.z + h01 * p1.z + h11 * h * m1.z;
+    const d00 = 6 * t2 - 6 * t, d10 = 3 * t2 - 4 * t + 1;
+    const d01 = -6 * t2 + 6 * t, d11 = 3 * t2 - 2 * t;
+    const dx = (d00 * p0.x + d01 * p1.x) / h + d10 * m0.x + d11 * m1.x;
+    const dz = (d00 * p0.z + d01 * p1.z) / h + d10 * m0.z + d11 * m1.z;
+    return { x, z, heading: Math.atan2(dx, dz) };
   }
   function curvatureAt(at: number) {
     const { i, t } = segmentAt(at);
@@ -487,7 +642,13 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
     const y = ground(p.x, p.z);
     floorY = step > 0 ? floorY + (y - floorY) * (1 - Math.exp(-5 * step)) : y;
     group.position.set(p.x, floorY, p.z);
-    heading = p.heading;
+    if (step > 0) {
+      const delta = wrapAngle(p.heading - heading);
+      const sweep = Math.min(MAX_YAW_RATE * step, Math.abs(delta) * (1 - Math.exp(-HEADING_RESPONSE * step)));
+      heading = wrapAngle(heading + Math.sign(delta) * sweep);
+    } else {
+      heading = p.heading;
+    }
     group.rotation.y = heading;
   }
   place(0);
@@ -533,12 +694,15 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
     const last = index === lastStop;
     nextStopIndex = index;
     phase = 'dwelling'; phaseTime = 0;
-    if (aboard && (stopRequested || last)) {
+    if (aboard && (stopRequested || (last && callTarget === null))) {
       phase = 'alighting';
       aboard = false;
       stopRequested = false;
       pendingDrop = stop.place;
       message = last ? `环线终点 ${stop.name} 到了 · 已回到校门口 · 欢迎下次乘坐` : `已到达${stop.name} · 欢迎下次乘坐`;
+    } else if (callTarget !== null) {
+      const dest = routeStops[callStopIndex()];
+      message = `${stop.name} 到了 · 停靠上下客 · 继续前往 ${dest.name}${last ? '（下一圈）' : ''}`;
     } else {
       const next = routeStops[index + 1] ?? routeStops[1];
       message = `${stop.name} 到了 · 按 E 在此下车${last ? '' : ` · 下一站 ${next.name}`}`;
@@ -547,15 +711,18 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
   /** The called shuttle has reached the caller's stop and holds the doors open. */
   function arriveForCall(index: number) {
     callTarget = index; waiting = true; waitingTime = 0;
-    nextStopIndex = index; phase = 'dwelling'; phaseTime = 0; speed = 0;
+    // The gate (index 0) is served at the end of the lap (lastStop) so the
+    // next departure from the bay correctly wraps to the library.
+    nextStopIndex = index === 0 ? lastStop : index;
+    phase = 'dwelling'; phaseTime = 0; speed = 0;
     message = `摆渡车已到 ${routeStops[index].name} · 停靠等你上车 · 走近车门按 E`;
   }
   /** Nobody boarded in time: slip back into normal duty. */
-  function giveUpWaiting() {
+  function giveUpWaiting(step = 0) {
     const stop = routeStops[nextStopIndex];
     waiting = false; callTarget = null; callLap = false; waitingTime = 0;
     message = `${stop?.name ?? ''} 无人上车 · 摆渡车${cruise ? '继续巡游' : '返回校门口'}`;
-    nextStopIndex = Math.min(lastStop, nextStopIndex + 1);
+    advanceStop(step);
     beginDriving();
   }
   /** Called off (another shuttle was dispatched): resume the timetable ahead. */
@@ -565,7 +732,7 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
     callTarget = null; waiting = false; callLap = false; waitingTime = 0;
     if (wasWaiting) {
       message = `摆渡车恢复${cruise ? '巡游' : '运营'}`;
-      nextStopIndex = Math.min(lastStop, nextStopIndex + 1);
+      advanceStop(0);
       beginDriving();
       return;
     }
@@ -580,15 +747,20 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
   }
   function drive(step: number) {
     const calling = callTarget !== null && !waiting;
-    const target = calling ? stopDistances[callTarget!] + (callLap ? total : 0) : stopDistances[nextStopIndex] ?? total;
+    // Even a called shuttle serves the timetable in order: it brakes and dwells
+    // at every station before the caller's stop instead of skipping ahead.
+    const target = stopDistances[nextStopIndex] ?? total;
     const remaining = target - distance;
+    const atCallStop = calling && nextStopIndex === callStopIndex();
 
-    if (remaining <= .04) {
+    if (remaining <= .012) {
       distance = THREE.MathUtils.clamp(target, 0, total);
       longitudinalAcceleration = -speed / Math.max(step, 1e-4);
       speed = 0;
-      place(distance);
-      if (calling) arriveForCall(callTarget!); else arriveAt(nextStopIndex);
+      // Keep the easing step so the body yaw settles onto the stop tangent
+      // instead of snapping the last few degrees in the arrival frame.
+      place(distance, step);
+      if (atCallStop) arriveForCall(callTarget!); else arriveAt(nextStopIndex);
       return;
     }
 
@@ -625,18 +797,23 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
     }
     if (!doorReady && speed < .02) speed = 0;
 
+    const previousDistance = distance;
     distance = Math.min(target, distance + speed * step);
-    const wrappedLap = calling && callLap && distance >= total - 1e-6;
-    // A call to a stop behind the bus wraps once round the loop.
-    if (wrappedLap) { distance -= total; callLap = false; }
     place(distance, step);
-    for (const wheel of wheels) wheel.rotation.x -= speed * step / .68;
+    // Wheels roll strictly by the distance actually travelled this step. Held
+    // at a bay (speed 0) or parked as a static display unit, nothing increments,
+    // so the wheels stay perfectly still until the bus drives again.
+    const travelled = distance - previousDistance;
+    if (travelled > 1e-6) {
+      const roll = -travelled / WHEEL_RADIUS;
+      for (const wheel of wheels) wheel.rotation.x += roll;
+    }
     longitudinalAcceleration = (speed - previousSpeed) / Math.max(step, 1e-4);
 
-    if (!wrappedLap && distance >= target - 1e-5) {
+    if (distance >= target - 1e-5) {
       speed = 0;
       longitudinalAcceleration = 0;
-      if (calling) arriveForCall(callTarget!); else arriveAt(nextStopIndex);
+      if (atCallStop) arriveForCall(callTarget!); else arriveAt(nextStopIndex);
     }
   }
   function update(dt: number, time: number, night: number) {
@@ -659,7 +836,7 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
       stepPlate.visible = stepSupport.visible = doorAmount > .06;
       if (!staticPose) {
         if (phase === 'parked') {
-          if (callTarget !== null && waiting) { waitingTime += step; if (waitingTime > CALL_WAIT) giveUpWaiting(); }
+          if (callTarget !== null && waiting) { waitingTime += step; if (waitingTime > CALL_WAIT) giveUpWaiting(step); }
         } else if (phase === 'boarding') {
           if (phaseTime > .9) {
             message = `发车啦 · 下一站 ${routeStops[nextStopIndex]?.name ?? '图书馆'}`;
@@ -667,12 +844,15 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
           }
         } else if (phase === 'alighting') {
           const terminus = !cruise && distance >= total - .01;
+          // Hold the full station dwell: the player steps out after ALIGHT,
+          // while the queued passengers finish their boarding choreography.
+          const hold = routeStops[nextStopIndex]?.dwell ?? 1.2;
           if (phaseTime > ALIGHT && pendingDrop) { dropAt = pendingDrop; pendingDrop = undefined; }
           if (terminus) {
             // At the terminus: swing straight into the bay, then turn the engine off.
             squareUp(step);
-            if (phaseTime > 1.1) park();
-          } else if (phaseTime > ALIGHT) {
+            if (phaseTime > Math.max(1.1, hold)) park();
+          } else if (phaseTime > Math.max(ALIGHT, hold)) {
             if (nextStopIndex >= lastStop) { distance = 0; nextStopIndex = 1; place(0, step); }
             else nextStopIndex += 1;
             beginDriving();
@@ -680,38 +860,44 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
         } else if (phase === 'dwelling') {
           if (waiting) {
             waitingTime += step;
-            if (waitingTime > CALL_WAIT) giveUpWaiting();
-          } else if (!cruise && distance >= total - .01) {
+            if (waitingTime > CALL_WAIT) giveUpWaiting(step);
+          } else if (!cruise && callTarget === null && distance >= total - .01) {
             squareUp(step);
             if (phaseTime > (routeStops[nextStopIndex]?.dwell ?? 1.4)) park();
           } else if (phaseTime > (routeStops[nextStopIndex]?.dwell ?? 1.4)) {
-            if (nextStopIndex >= lastStop) { distance = 0; nextStopIndex = 1; place(0, step); }
-            else nextStopIndex += 1;
+            advanceStop(step);
             beginDriving();
           }
         } else if (phase === 'driving') {
           drive(step);
         }
       }
-      // Steering, suspension pitch and body roll follow the actual speed and path
-      // curvature instead of a looping sine wave. Parked buses keep only a tiny idle motion.
+      // Steering, suspension pitch and body roll follow the actual speed and
+      // path curvature only while the bus is driving. A stopped / parked /
+      // static shuttle holds its wheels and body perfectly still (no idle sway).
+      const rolling = !staticPose && phase === 'driving' && Math.abs(speed) > 1e-4;
       const lookAhead = THREE.MathUtils.clamp(3.2 + speed * .38, 3.5, 8.5);
-      const steeringCurvature = phase === 'driving' ? curvatureAt(distance + lookAhead) : 0;
+      const steeringCurvature = rolling ? curvatureAt(distance + lookAhead) : 0;
       const steerTarget = reducedMotion
         ? 0
         : THREE.MathUtils.clamp(Math.atan(WHEELBASE * steeringCurvature), -.43, .43);
       steerAngle = THREE.MathUtils.damp(steerAngle, steerTarget, 7.5, step);
+      if (!rolling && Math.abs(steerAngle) < 2e-3) steerAngle = 0;
       for (const pivot of steeringPivots) pivot.rotation.y = steerAngle;
 
-      const lateralAcceleration = phase === 'driving' ? speed * speed * curvatureAt(distance) : 0;
-      const idleSway = !reducedMotion && phase !== 'driving' ? Math.sin(time * 1.35) * .0032 : 0;
-      const rollTarget = reducedMotion ? 0 : idleSway
-        + THREE.MathUtils.clamp(lateralAcceleration * .0115, -.052, .052);
-      const pitchTarget = reducedMotion
+      const lateralAcceleration = rolling ? speed * speed * curvatureAt(distance) : 0;
+      const rollTarget = reducedMotion ? 0 : THREE.MathUtils.clamp(lateralAcceleration * .0115, -.052, .052);
+      const pitchTarget = reducedMotion || !rolling
         ? 0
         : THREE.MathUtils.clamp(-longitudinalAcceleration * .009, -.03, .03);
       bodyRoll = THREE.MathUtils.damp(bodyRoll, rollTarget, 5.2, step);
       bodyPitch = THREE.MathUtils.damp(bodyPitch, pitchTarget, 6.5, step);
+      // Settle the last imperceptible tilt to an exact zero once stopped so a
+      // parked / static bus has no residual motion in any frame.
+      if (!rolling) {
+        if (Math.abs(bodyRoll) < 5e-4) bodyRoll = 0;
+        if (Math.abs(bodyPitch) < 5e-4) bodyPitch = 0;
+      }
       group.rotation.z = bodyRoll;
       group.rotation.x = bodyPitch;
 
@@ -764,6 +950,9 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
     get called() { return callTarget !== null; },
     get waiting() { return waiting; },
     get distance() { return distance; },
+    /** Timetable stop the shuttle is at (dwelling / alighting / boarding) or heading for. */
+    get stopIndex() { return nextStopIndex; },
+    get doorAmount() { return doorAmount; },
     canBoard,
     door: doorInfo,
     /** Point used by the proximity check: the door, not the centre of the bus. */
@@ -782,11 +971,16 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
       if (index === lastStop) index = 0;
       if (index < 0 || index > lastStop) return false;
       const cur = distance >= total - 1e-6 ? 0 : distance;
-      callLap = stopDistances[index] < cur - .5;
+      const goal = index === 0 ? lastStop : index;
       callTarget = index; waiting = false; waitingTime = 0;
-      nextStopIndex = index; stopRequested = false;
+      callLap = stopDistances[goal] <= cur + .5;
+      // Call at the next station ahead, then every station after it in order:
+      // a called shuttle never jumps over a stop on its way to the caller.
+      let first = 1;
+      while (first < lastStop && stopDistances[first] <= cur + .5) first++;
+      nextStopIndex = first; stopRequested = false;
       phase = 'driving'; phaseTime = 0; speed = 0;
-      message = `摆渡车受召前往 ${routeStops[index].name}`;
+      message = `摆渡车受召前往 ${routeStops[index].name} · 沿途逐站停靠`;
       return true;
     },
     abandonCall,
@@ -794,10 +988,10 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
     board() {
       if (!canBoard()) return false;
       if (waiting) {
-        const at = callTarget ?? nextStopIndex;
         callTarget = null; waiting = false; callLap = false; waitingTime = 0;
-        nextStopIndex = Math.min(lastStop, at + 1);
+        advanceStop(0);
       }
+      if (nextStopIndex > lastStop) nextStopIndex = 1;
       aboard = true; stopRequested = false; phase = 'boarding'; phaseTime = 0;
       message = `欢迎乘坐校园摆渡车 · 环校 ${stationCount} 站 · 下一站 ${routeStops[nextStopIndex]?.name ?? '图书馆'}`;
       return true;
@@ -839,8 +1033,14 @@ export function createShuttle(reducedMotion = false, ground: (x: number, z: numb
 }
 export type Shuttle = ReturnType<typeof createShuttle>;
 
-/** Fixed pose of the standby shuttle stationed on the forecourt of the west name-stone gate. */
-export const shuttleWestGate = { x: -298, z: 331.8, heading: Math.PI / 2 };
+/**
+ * Fixed pose of the standby shuttle at the west name-stone gate: parked on
+ * the plaza immediately west of the Christmas tree (about 1m clear of the
+ * outer light ring), nose pointing north and the open door facing east toward
+ * the tree. From the gate arrival / name-stone viewpoints the bus stays left
+ * of every sightline to the school-name stone, so the stone is never covered.
+ */
+export const shuttleWestGate = { x: -319.6, z: 333, heading: Math.PI };
 
 /**
  * The campus fleet: one rideable shuttle at the east monument gate, one fixed

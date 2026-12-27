@@ -49,15 +49,16 @@ export const GATE_CHECKPOINTS: readonly GateCheckpointSpec[] = [
   { id: 'gate', label: '校名石校门', x: -287.6, z: 333.6, yaw: -Math.PI / 2, ground: 0.21 },
 ];
 
-/** 门区路灯：牌楼校门 4 盏（门洞南北次间各 1、安检通道入口两角各 1），校名石校门 4 盏。 */
+/**
+ * 门区路灯：牌楼校门 4 盏（门洞南北次间各 1、安检通道入口两角各 1）。
+ * 校名石校门保留入口广场东侧 1 盏；安检通道东南、西南与北口的三盏已按需求移除，
+ * 避免灯杆遮挡校名石与校门口视线。
+ */
 export const GATE_LAMPS: readonly GateLampSpec[] = [
   { id: 'main-gate-south-bay', gate: 'main-gate', label: '牌楼校门 · 南次间', x: 342, z: -143.6, ground: 0.19, yaw: Math.PI / 2 },
   { id: 'main-gate-north-bay', gate: 'main-gate', label: '牌楼校门 · 北次间', x: 342, z: -105.3, ground: 0.19, yaw: Math.PI / 2 },
   { id: 'main-gate-checkpoint-south', gate: 'main-gate', label: '牌楼校门 · 安检通道南口', x: 350.7, z: -115.9, ground: 0.19, yaw: 0 },
   { id: 'main-gate-checkpoint-north', gate: 'main-gate', label: '牌楼校门 · 安检通道北口', x: 350.7, z: -108.4, ground: 0.19, yaw: 0 },
-  { id: 'gate-checkpoint-south-east', gate: 'gate', label: '校名石校门 · 安检通道东南', x: -284.3, z: 338.2, ground: 0.21, yaw: 0 },
-  { id: 'gate-checkpoint-south-west', gate: 'gate', label: '校名石校门 · 安检通道西南', x: -291, z: 338.2, ground: 0.21, yaw: 0 },
-  { id: 'gate-checkpoint-north', gate: 'gate', label: '校名石校门 · 安检通道北口', x: -285, z: 328.2, ground: 0.21, yaw: Math.PI / 2 },
   { id: 'gate-plaza-east', gate: 'gate', label: '校名石校门 · 入口广场', x: -264.6, z: 341.6, ground: 0.16, yaw: 0 },
 ];
 

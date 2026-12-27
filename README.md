@@ -1,12 +1,56 @@
 # 广东潮州卫生健康职业学院 · 云上校园
 
-基于 Vite、TypeScript 与 Three.js 的本地互动校园网页，依据用户提供的总平图、建筑照片和航拍视频绘制室外校园模型。
+[在线体验云上校园](https://2678178623-ux.github.io/chaozhou-health-campus/) · [查看发布记录](https://github.com/2678178623-ux/chaozhou-health-campus/actions)
+
+基于 Vite、TypeScript 与 Three.js 的互动校园网页，依据用户提供的总平图、建筑照片和航拍视频绘制室外校园模型。
 
 当前项目总览见 [最新项目汇总](docs/latest-project-summary.md)，含豆包角色与 WorkBuddy 玩法接入说明。
 
 GitHub Pages 发布步骤见 [部署准备说明](docs/github-pages-deploy.md)。
 
 下文部分历史记录提到本地原始参考素材和渲染包。这些内容不在 GitHub 部署包中，相关目录已加入忽略规则，部署以当前源码和工作流产物为准。
+
+## 2026-12-27 校园漫游与多端适配更新
+
+本次整合了校园时间与天气联动、人群互动、摆渡车站点与碰撞调整。进入校园前会预加载压缩后的豆包等角色模型。手机端增加触控和安全区适配，多标签页打开时会协调音频播放。
+
+## 2026-12-26 加载页流动标语、90→100 逐格真实进度与首开提速
+
+按用户「多一些流动的标语；加载到 90% 要有 91、92、93 直至 100 的真实加载效果；优化别人设备第一次打开很慢」：
+
+- **流动标语**（新模块 `src/loading-screen.ts`、`src/ui.ts` 的 `#loading-slogan`、`src/style.css`）：`LOADING_SLOGANS` 共 10 句校训 / 校园标语，每 2 秒淡出上移 + 淡入切换（`is-switching`），文字用 `background-clip:text` 的绿色流光渐变，进度条填充加一道扫光。加载完成 `finish()` 停在「校园的故事，现在开始。」并加 `is-finale`；`prefers-reduced-motion` 下不轮播、不流光（同时移除了旧规则误加在 `.loading-progress-fill` 上的 `translateX(80%)`）。
+- **90→100 真实进度**（`src/mascot-assets.ts`、`src/world.ts`、`src/main.ts`）：角色 GLB 下载 / 解析对应 10→90；`createWorld` 改为 `async`，通过新增的 `callbacks.loading(progress, stage)` 在渲染器就绪（91）、校园建筑（92）、天空天气（93）、街景（94）、漫游场景与角色（95）、图书馆室内（96）、教室与场馆（97）各上报一次，每次用 `nextPaint()`（rAF 后接宏任务让出一帧，后台标签页 150ms 兜底）保证数字真的画出来；`renderer.compileAsync` 四组着色器完成后逐格上报 98、99（队列化并各让出一帧）；`world.ready` 解析后主流程置 100。`preloadMascotAssets()` 改为模块级共享任务 + 进度监听集合，开场页预热与正式加载复用同一次下载，后注册的监听者也能立即拿到当前真实进度。
+- **首开提速**：
+  - 角色 GLB 用 `@gltf-transform/cli` 重编码（`quantize --quantize-normal 8 --quantize-texcoord 12` + `webp --quality 80`，原文件备份在 `.wb_backup_20261226/characters/`）：五位伙伴 10.67MB → 5.44MB（小呆呆 1.88→1.07、饺子 1.39→0.74、奶娃 1.76→0.98、豆包 2.00→1.17、橘子 3.63→1.49），`lunch-thief.glb` 3.47→1.41MB。几何使用 `KHR_mesh_quantization` 归一化整数、贴图为 `EXT_texture_webp`；`loadTemplate()` 读取后先 `toFloatAttribute()` 还原成浮点再做矩阵变换与蒙皮权重计算。
+  - `vite.config.ts` 新增 `preloadSceneAssets()` 构建插件：在 `index.html` 注入 `world` 动态分包的低优先级 `modulepreload` 与五个伙伴 GLB 的 `preload as=fetch`，解析 HTML 时即与主脚本并行下载且不抢开场页优先级（已验证不产生重复请求）。
+  - `src/main.ts`：开场选角页出现约 200ms 后后台预热 `import('./world')` 与 `preloadMascotAssets()`，点「开始探索」直接复用（`?view=aerial` 不预热）。
+- **验证**：`tests/loading-screen.test.ts` 2 项（轮播、收尾停住）；`tests/ui.test.ts`、`tests/viewpoints.test.ts` 的 `vi.waitFor` 超时放宽到 5 秒（并行跑测时 `data-ready` 偶尔超过原 1 秒）。无头 Edge 4Mbps 限速实测：加载幕布 80→90→91…98→99→100 逐格推进、标语轮播、收尾句正确；每个 GLB 仅请求一次；三维场景正常进入（`imported-*` 蒙皮网格齐全、无控制台错误）。`out/share/` 与 `dist/` 已同步最新构建。
+
+## 2026-12-26 圣诞树专属音效：靠近自动响起「铃儿响叮当」
+
+按用户「两个圣诞树靠近自动有圣诞树专属音效」，给圣诞树加上独立的自动音效（不占用互动按钮，按不按 E，走近都会自动响）：
+
+- 新模块 `src/christmas-sound.ts`：`playChristmasTreeChime(cue)` 用 WebAudio 纯合成铃铛与雪橇铃（不新增音频文件）——六音铃铛短句（E E E— · E E E—）加每拍一簇高频雪橇铃；`duo` 版本加高八度叠奏、完整乐句（E G C D E）与 C 大调低音铺底，对应两棵圣诞树音效范围重叠时的双声部和声。
+- 靠近判定 `createChristmasTreeChime()`：按 `CHRISTMAS_TREE_SPOTS` 每棵树 `10.5m × scale` 进入半径触发一次，走远到该半径外 `3.5m` 才重新武装（滞回带内来回走不重复）；同一帧同时进入两棵相邻树的范围自动改播 `duo`。
+- 接入 `src/walk-scene.ts`：漫游（未乘车 / 未乘摆渡车 / 未在上下车动画中）每帧调用 `christmasChime.step(x, z)` 自动触发；`stop()` 时 `reset()` 重新武装。
+- 验证：`tests/christmas-chime.test.ts` 6 项（进入只响一次与滞回、三棵树的独立范围与缩放半径、两棵相邻树重叠自动 `duo`、`reset` 重新武装、WebAudio 合成单 / 双声部振荡器数量、无 WebAudio 时静默不抛错）；`npx vitest run tests/christmas-chime.test.ts tests/christmas-gifts.test.ts` 通过，`npx tsc --noEmit`、`npm run build` 通过，`dist/` 已同步到 `out/share/`。无头浏览器实测：进入 `?walk=library`（到达点距图书馆前广场树 8.9m）自动触发 1 次（1 个 AudioContext / 24 个振荡器），传送到 42m 外不触发，走回树旁再次触发（累计 2 次 / 48 个振荡器）。
+
+## 2026-12-26 漫游顶栏旗子入口补上「游戏」文字
+
+按用户「旗子旁边加上游戏」，把顶栏的旗子按钮从纯图标改为「旗子 + 游戏」：
+
+- `src/walk-ui.ts`：`data-walk="quests"` 按钮加 `wk-games-button` 类与 `<span>游戏</span>`，`title` / `aria-label` 改为「校园挑战与小游戏」，点击仍打开原挑战列表。
+- `src/walk.css`：`.wk-games-button` 用深绿字与白色描边旗子图标，文字 12px / 700；`@container walk (max-width:940px)` 下与「猫咪」一样隐藏文字、只留旗子图标，避免窄屏顶栏挤压。
+- 验证：`tests/walk-layout.test.ts` 新增 1 项（标签存在 + 窄屏折叠规则）；`npx vitest run tests/walk-layout.test.ts` 17/17 通过，`npx tsc --noEmit` 无错误，`npx vite build` 后同步到 `dist/` 与 `out/share/`，无头浏览器实机确认顶栏显示「第一人称 · 猫咪 · 游戏 · 相机 · 拔出武器 B」。
+
+## 2026-12-26 校名石校门移除三盏灯 · 摆渡车移至圣诞树旁 · 车轮与停驶优化
+
+按用户「移除指定的三个灯；将这辆车布置在圣诞树旁边，并确保从当前视角看车辆不会遮挡校门口的石头；摆渡车的车轮优化一下，停的时候是不动，要开车轮才动」：
+
+- **门区路灯**：`src/gate-security.ts` 的 `GATE_LAMPS` 移除 `gate-checkpoint-south-east`、`gate-checkpoint-south-west`、`gate-checkpoint-north` 三盏（校名石校门安检通道东南 / 西南 / 北口），保留牌楼校门 4 盏与校名石校门入口广场东侧 1 盏；`src/campus-colliders.ts` 同步删去三根灯杆碰撞盒，避免留下隐形立柱。
+- **摆渡车落位**：`src/shuttle.ts` 的静态展示车 `shuttleWestGate` 从 `(-298, 331.8)` / `π/2` 改为 `(-319.6, 333)` / `π`，停在圣诞树西侧铺装、车头朝北、车门朝树与广场；与树底外光环最小间距约 0.95m，与校名石及绿化带完全错开。校门到达点、树前广场与航拍等视线均不穿过车身，校名石文字完整可见。
+- **车轮与停驶**：四只车轮改为圆肩轮胎 + 浅色胎侧 + 内凹轮盘 + 镀铬轮圈 + 双面各 5 辐条与 5 颗轮毂螺母 + 青绿中心盖；滚动角按每帧真实位移 `travelled / WHEEL_RADIUS` 累加，只有行驶且实际前进才转动，驻站 / 停车 / 静态展示时完全不转。同时移除待机摇晃并把残余车身倾角收敛到 0，停稳后车身与轮子都不动。
+- **验证**：`tests/gate-security.test.ts` 更新为 5 盏灯与三灯移除断言、摆渡车新停靠位；`tests/shuttle.test.ts` 增加车轮结构、静止、树旁落位、视线不遮挡、发车—停站—再发车滚动等断言；聚焦测试 19/19，`npx tsc --noEmit` 无错误，`npx vite build` 成功并同步 `dist/` 到 `out/share/`；无头浏览器从航拍 / 校门正面 / 树前广场实机确认三灯消失、树与车并排、校名石无遮挡、轮毂细节可见。
 
 ## 2026-12-25 两处校门 · 入校安检、过闸机与门区路灯
 

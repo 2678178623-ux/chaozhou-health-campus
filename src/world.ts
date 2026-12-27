@@ -4,10 +4,13 @@ import { createCampus } from './campus';
 import { createBuildingLabels } from './building-labels';
 import { advanceOrbitPose, applyCameraPose, focusPointPose, interpolateOrbitPose } from './camera';
 import { bindFreeView, type FreeMode } from './free-view';
+import { campusCollisionWorld } from './campus-colliders';
+import { trafficAgentCircles } from './actor-collision';
+import type { DynamicCircle } from './collision';
 import { bindLandscapePointer, sceneGeometry } from './landscape-viewport';
 import { buildings, overviewPose } from './data';
 import { createSkyEffects } from './sky';
-import { createPedestrians } from './pedestrians';
+import { createCampusCrowd } from './campus-crowd';
 import { createRoadTraffic } from './road-traffic';
 import { createWalkScene, pavingHeight } from './walk-scene';
 import type { DemolitionTarget } from './campus-demolition';
@@ -22,13 +25,14 @@ import { createCampusSloganSigns } from './campus-slogan-sign';
 import { arrival, type WalkStatus } from './walk-places';
 import { catArrival, catSpotFor } from './cat-spots';
 import { frameViewpoint, type Viewpoint } from './viewpoints';
-import { createWeatherEffects, environmentPalette, type EnvironmentState } from './environment';
+import { createWeatherEffects, environmentPalette, type EnvironmentState, type SeasonTone } from './environment';
 import { overviewPoseForViewport, reframePoseForFov } from './viewport';
 import type { CameraPose, CampusBuilding, Point3 } from './types';
 import { studentCharacterId, type PlayerCharacterId } from './mascot';
 import { createBadmintonMatch, type BadmintonMatchHandle } from './badminton-match';
 import { createKartMatch, type KartMatchHandle } from './kart-match';
 import type { VehicleKind } from './vehicles';
+import { INPUT_RESET_EVENT } from './runtime-guard';
 
 interface WorldCallbacks {
   select: (id: string) => void;
@@ -39,9 +43,28 @@ interface WorldCallbacks {
   navigationChange: (mode: 'orbit' | FreeMode, orbiting: boolean) => void;
   walking?: (status: WalkStatus) => void;
   interact?: () => void;
+  /** 搭建校园的真实阶段进度（90 → 100），每完成一段就上报一次。 */
+  loading?: (progress: number, stage: string) => void;
 }
 
-export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, playerCharacter: PlayerCharacterId = studentCharacterId) {
+/** 让出一帧给加载幕布：浏览器要先完成一次绘制，新的百分比才会被看到。 */
+function nextPaint(): Promise<void> {
+  if (typeof requestAnimationFrame !== 'function') return new Promise(resolve => setTimeout(resolve, 0));
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = () => { if (!settled) { settled = true; resolve(); } };
+    // rAF 之后浏览器会先完成这一帧的绘制，再用宏任务把控制权还回来。
+    requestAnimationFrame(() => setTimeout(finish, 0));
+    // 后台标签页里 rAF 会暂停，用定时器兜底避免加载永远卡住。
+    setTimeout(finish, 150);
+  });
+}
+
+export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, playerCharacter: PlayerCharacterId = studentCharacterId) {
+  const reportLoading = (progress: number, stage: string) => {
+    callbacks.loading?.(progress, stage);
+    return nextPaint();
+  };
   const mobileQuery = matchMedia('(max-width: 760px)');
   let mobile = mobileQuery.matches;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -50,10 +73,24 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   // Campus-wide views contain centimetre-scale facade and paving layers.
   // Preserve their ordering when zooming from a single building to the full site.
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-  renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
+  /** 自适应分辨率：低端机 / 高并发设备持续掉帧时按档下调像素比，恢复流畅后再逐步回升。 */
+  let qualityScale = 1;
+  let frameAvgMs = 16;
+  let qualityCheckedAt = 0;
+  let fastChecks = 0;
+  const applyPixelRatio = () => {
+    // 桌面高 DPI 同样限 1.5：1080p/4K 下 DPR 2 的像素填充会成为主要瓶颈，
+    // 而 1–1.5 倍像素比对校园全景已足够清晰；快帧时 qualityScale 自动回升到 1。
+    const cap = Math.min(devicePixelRatio || 1, 1.5);
+    renderer.setPixelRatio(Math.max(1, Math.min(cap, cap * qualityScale)));
+  };
+  applyPixelRatio();
   renderer.setClearColor(0xeff1e8, 0);
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // The shadow map is refreshed on alternate frames (see frame()), which keeps
+  // people, traffic and shuttle shadows current while halving the shadow pass.
+  renderer.shadowMap.autoUpdate = false;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -66,30 +103,46 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   const releaseLandscapePointer=bindLandscapePointer(renderer.domElement,host.parentElement!);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
-  controls.dampingFactor = 0.075;
+  // Keep the inertial glide but track the pointer closely: 0.075 × 0.6 applied
+  // under 5% of a drag per frame, which read as sluggish and laggy.
+  controls.dampingFactor = 0.24;
   controls.minDistance = 55;
   controls.maxDistance = 2300;
   controls.minPolarAngle = 0.12;
   controls.maxPolarAngle = Math.PI / 2.25;
-  controls.panSpeed = 0.7;
-  controls.rotateSpeed = 0.6;
-  controls.zoomSpeed = 0.65;
+  controls.panSpeed = 0.85;
+  controls.rotateSpeed = 0.85;
+  controls.zoomSpeed = 0.8;
   const hemi = new THREE.HemisphereLight(0xfffff4, 0xa3b694, 2.25);
   scene.add(hemi);
   const sunlight = new THREE.DirectionalLight(0xfff6dd, 3.1);
   sunlight.position.set(-450, 750, 450);
   sunlight.castShadow = true;
+  // Start with the conservative map so slow devices never stall on load; the
+  // adaptive quality loop upgrades it once frames are comfortably fast.
   sunlight.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
-  Object.assign(sunlight.shadow.camera, { left: -670, right: 670, top: 680, bottom: -680, near: 10, far: 1800 });
-  sunlight.shadow.normalBias = .42;
-  sunlight.shadow.bias = -0.00015;
+  Object.assign(sunlight.shadow.camera, { left: -600, right: 600, top: 600, bottom: -600, near: 100, far: 2200 });
+  // A large normalBias detached shadows from building feet and left visible gaps.
+  sunlight.shadow.normalBias = .08;
+  sunlight.shadow.bias = -0.00004;
   sunlight.target.position.set(-20, 0, -60);
   scene.add(sunlight, sunlight.target);
+  const sunDir = new THREE.Vector3(-450, 750, 450).normalize();
+  /** Upgrade the shadow map only once the frame budget allows it. */
+  let shadowHiRes = false;
+  const applyShadowQuality = () => {
+    const size = mobile ? (shadowHiRes ? 2048 : 1024) : (shadowHiRes ? 4096 : 2048);
+    if (sunlight.shadow.mapSize.x === size) return;
+    sunlight.shadow.mapSize.set(size, size);
+    sunlight.shadow.map?.dispose();
+    sunlight.shadow.map = null;
+    shadowStale = true;
+  };
+  await reportLoading(91, '正在搭建校园空间');
   const campus = createCampus(buildings);
   scene.add(campus.group);
+  await reportLoading(92, '正在布置教学楼宇');
   const skyEffects = createSkyEffects(reducedMotion);
-  const pedestrians = createPedestrians(campus.walkingRoutes, mobile, reducedMotion);
-  scene.add(pedestrians.group);
   const buildingLabels = createBuildingLabels(buildings, campus.labelAnchors);
   scene.add(buildingLabels.group);
   const landmarkLabels = createBuildingLabels(campus.landmarks.map(landmark => ({
@@ -98,28 +151,55 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   scene.add(landmarkLabels.group);
   const weatherEffects = createWeatherEffects(mobile, reducedMotion);
   scene.add(weatherEffects.group);
+  await reportLoading(93, '正在点亮天空与天气');
   let environment: EnvironmentState = { hour: 12, weather: 'clear' };
+  /** 季节染色走独立通道，setEnvironment 的 {hour, weather} 契约保持不变。 */
+  let seasonTone: SeasonTone | undefined;
   let nightLight=0;
   let wideFog = { near: 1800, far: 3300 };
-  function setEnvironment(next: EnvironmentState) {
-    environment = { ...next };
-    const palette = environmentPalette(environment, mobile);
-    nightLight=palette.lampStrength;
+  let displayHour = 12;
+  let hourTween: { from: number; to: number; elapsed: number; duration: number } | null = null;
+  function applyLighting(hour: number) {
+    displayHour = hour;
+    const state = { ...environment, hour };
+    const palette = environmentPalette(seasonTone ? { ...state, seasonTone } : state, mobile);
+    nightLight = palette.lampStrength;
     hemi.color.set(palette.sky);
     hemi.groundColor.set(palette.ground);
     hemi.intensity = palette.ambient;
     sunlight.color.set(palette.sun);
     sunlight.intensity = palette.sunlight;
     // Lower golden-hour light casts long shadows, then transitions to broad moonlight.
-    sunlight.position.fromArray(palette.sunPosition);
+    sunDir.fromArray(palette.sunPosition).normalize();
     (scene.fog as THREE.Fog).color.set(palette.fog);
     wideFog = { near: palette.fogNear, far: palette.fogFar };
     renderer.setClearColor(palette.fog, 0);
     renderer.toneMappingExposure = palette.exposure;
+    shadowStale = true;
+  }
+  function setEnvironment(next: EnvironmentState) {
+    environment = { ...next };
+    // Preset buttons and viewpoint shots jump hours at once; ease the sun and
+    // shadows over 0.7s instead of snapping the whole scene in a single frame.
+    if (Math.abs(next.hour - displayHour) > 0.6 && !reducedMotion) {
+      hourTween = { from: displayHour, to: next.hour, elapsed: 0, duration: .7 };
+    } else {
+      hourTween = null;
+      applyLighting(next.hour);
+    }
+    const palette = environmentPalette(environment, mobile);
     campus.setEnvironment(environment);
     weatherEffects.setEnvironment(environment);
     skyEffects.setEnvironment(environment);
     gymInterior?.setNight(palette.lampStrength);
+  }
+  /** Per-frame solar update: keeps sun, sky and shadow direction continuous
+   *  between the engine's minute-level UI/events without re-running weather or
+   *  campus material updates on every frame. */
+  function setSunHour(hour: number) {
+    if (disposed || hourTween || Math.abs(hour - displayHour) < 1e-6) return;
+    environment = { ...environment, hour };
+    applyLighting(hour);
   }
   let transition: { from: CameraPose; to: CameraPose; elapsed: number; duration: number } | null = null;
   let overviewFraming = true;
@@ -136,6 +216,8 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   let pendingPhoto:((data:string)=>void)|null=null;
   let lastFrame = performance.now();
   let animation = 0;
+  let shadowStale = true;
+  let frameStamp = 0;
   const abort = new AbortController();
   const labelRoot = document.querySelector<HTMLElement>('#labels')!;
   const marker = new THREE.Mesh(new THREE.RingGeometry(1, 1.025, 72), new THREE.MeshBasicMaterial({ color: '#397c62', transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }));
@@ -149,9 +231,7 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   let activePointers = new Set<number>();
   let orbiting = false;
   let savedView: { pose: CameraPose; overview: boolean } | null = null;
-  // Walking is intentionally free of collision blockers: no invisible walls
-  // around buildings, gate barriers or the map edge. The campus stays open
-  // to explore, including porches and building volumes.
+  // Camera blockers for the over-shoulder classroom camera (walls and ceiling).
   const obstacles: THREE.Box3[] = [];
   // 教室内的跟随镜头遮挡：墙体与吊顶，避免第三人称镜头穿出教室或越过吊顶。
   for (const [minX, minY, minZ, maxX, maxY, maxZ] of teachingCameraBlockers()) {
@@ -164,10 +244,48 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
     groundRay.ray.origin.set(x,100,z);
     return Math.max(.09, (groundRay.intersectObject(hill)[0]?.point.y ?? 0)+.34);
   }
-  // No invisible walls anywhere: building volumes, gate structures and the
-  // former map-edge clamp are all open to walk and drive through.
-  const canWalk = (_from: Point3, _to: Point3) => true;
+  // Solid campus: every building shell, gate structure, plaza prop, NPC and
+  // vehicle is collidable. The walker / ridden vehicle is a circle swept along
+  // its movement (wider for cars), so nobody clips through walls or each other.
+  const collision = campusCollisionWorld();
+  let freeViewRef: ReturnType<typeof bindFreeView> | null = null;
+  function playerCollisionRadius() {
+    const ride = freeViewRef?.ride;
+    if (!ride) return .42;
+    return ride.kind === 'car' ? 1.05 : ride.kind === 'bicycle' ? .44 : .5;
+  }
+  const trafficScratch: DynamicCircle[] = [];
+  function blockedByTraffic(fromX: number, fromZ: number, toX: number, toZ: number, radius: number) {
+    trafficScratch.length = 0;
+    for (const circle of trafficAgentCircles('local-player')) trafficScratch.push(circle);
+    const dx = toX - fromX, dz = toZ - fromZ;
+    const dist = Math.hypot(dx, dz);
+    if (dist < 1e-9) return false;
+    const steps = Math.max(1, Math.ceil(dist / .35));
+    let prevX = fromX, prevZ = fromZ;
+    for (let i = 1; i <= steps; i++) {
+      const t = i / steps, px = fromX + dx * t, pz = fromZ + dz * t;
+      for (const c of trafficScratch) {
+        const min = radius + c.radius;
+        const nx = px - c.x, nz = pz - c.z;
+        if (nx * nx + nz * nz >= min * min) continue;
+        const ox = prevX - c.x, oz = prevZ - c.z;
+        // Already overlapping and stepping further in: blocked. Stepping out is allowed.
+        if (nx * nx + nz * nz < ox * ox + oz * oz - 1e-9) return true;
+      }
+      prevX = px; prevZ = pz;
+    }
+    return false;
+  }
+  function canWalk(from: Point3, to: Point3) {
+    const dx = to[0] - from[0], dz = to[2] - from[2];
+    const radius = playerCollisionRadius();
+    if (Math.abs(dx) + Math.abs(dz) < 1e-9) return !collision.blocked(from[0], from[2], Math.min(radius, .42));
+    if (collision.sweepCircle(from[0], from[2], to[0], to[2], radius).hit) return false;
+    return !blockedByTraffic(from[0], from[2], to[0], to[2], radius);
+  }
   const freeView = bindFreeView(renderer.domElement, document.querySelector<HTMLElement>('#free-controls')!, () => setFreeMode(null), groundHeight, canWalk);
+  freeViewRef = freeView;
   const gymInterior=createGymInterior();
   const demolitionTargets:DemolitionTarget[]=buildings.flatMap(building=>{
     const model=campus.buildingObjects.get(building.id);
@@ -192,6 +310,7 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   // 「我❤潮卫职」三维打卡牌：校名石校门与牌楼校门各一座（独立自包含模块）。
   const sloganSigns = createCampusSloganSigns(groundHeight);
   sloganSigns.forEach((sign) => scene.add(sign.group));
+  await reportLoading(94, '正在布置校园街景');
   // Hand the walker back to the free-view controller after a shuttle animation
   // that ended without a teleport (e.g. the called bus gave up waiting).
   const resyncWalker=(x:number,z:number,yaw:number)=>{
@@ -199,12 +318,19 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
     const y=groundHeight(x,z)+2.2;
     freeView.enter({position:[x,y,z],target:[x+Math.sin(yaw)*40,y,z+Math.cos(yaw)*40]},'walk');
   };
+  // 校园人流：按上下课时间调整同学 / 行人 / 教职工 NPC 的密度、路线与停留点（单个实例化批次绘制）。
+  const crowd = createCampusCrowd(campus.walkingRoutes, { mobile, reduced: reducedMotion, ground: groundHeight, hour: 12 });
+  scene.add(crowd.group);
   const life=createWalkScene(campus.walkingRoutes,obstacles,groundHeight,reducedMotion,callbacks.walking,playerCharacter,demolitionTargets,resyncWalker,
-    (origin,direction,weapon,maxDistance)=>pedestrians.hitByWeapon(origin,direction,weapon,maxDistance) ?? undefined);
+    (origin,direction,weapon,maxDistance)=>crowd.hitByWeapon(origin,direction,weapon,maxDistance)?.distance ?? undefined,
+    (origin,direction,weapon,maxDistance)=>crowd.probeWeapon(origin,direction,weapon,maxDistance)?.distance ?? null,
+    crowd);
   scene.add(life.group);
+  await reportLoading(95, '正在迎接校园伙伴');
   // 图书馆一层室内（中庭 / 安静自习区 / 休闲阅览区 / 入口通道）：独立于校区建筑组，常亮。
   const libraryInterior=createLibraryInterior();
   scene.add(libraryInterior.group);
+  await reportLoading(96, '正在布置图书馆');
   // 图书馆椭圆学术交流中心（鼓形体 + 屋顶花园）：只在室外出现；玩家走进门厅/中庭/阅览区时隐藏，
   // 否则这个实心椭球体会把一层室内场景挡在身后（见下方 frame() 里的切换）。
   const exchangeHall = campus.buildingObjects.get('library')?.getObjectByName('library-exchange-hall') ?? null;
@@ -215,6 +341,7 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   // 教学楼一层教室场景（P1 小教室 / P3 中阶梯教室 / P4 大阶梯教室 / 大厅与入口台阶）。
   const teachingInterior=createTeachingInterior();
   scene.add(teachingInterior.group);
+  await reportLoading(97, '正在布置教室与场馆');
   let showLabels=true;
   function refreshLabels(){
     buildingLabels.setVisible(showLabels && freeView.mode!=='walk');
@@ -271,6 +398,7 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
     if(previousMode==='walk') life.stop();
     resetPointers();
     transition = null; orbiting = false;
+    shadowStale = true;
     if (!mode) {
       freeView.leave(); controls.enabled = true; camera.near = 1; camera.fov = mobile ? 43 : 39;
       if (savedView && restore) { overviewFraming = savedView.overview; setPose(savedView.pose); }
@@ -378,6 +506,7 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   function resetPointers() { activePointers.clear(); pointerStart.id = -1; moved = true; }
   window.addEventListener('blur', resetPointers, {signal:abort.signal});
   document.addEventListener('visibilitychange', resetPointers, {signal:abort.signal});
+  window.addEventListener(INPUT_RESET_EVENT, resetPointers, {signal:abort.signal});
   renderer.domElement.addEventListener('keydown', event => {
     if (freeView.mode) return;
     if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -394,6 +523,9 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   renderer.domElement.addEventListener('webglcontextlost', event => {
     event.preventDefault(); suspended = true; callbacks.contextLost();
   }, { signal: abort.signal });
+  renderer.domElement.addEventListener('webglcontextrestored', () => {
+    suspended = false; shadowStale = true; lastFrame = performance.now();
+  }, { signal: abort.signal });
 
   function resize() {
     ({view:bounds,page:pageBounds}=sceneGeometry(host));
@@ -406,9 +538,8 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
       // Recompute fog for the farther portrait overview without losing time/weather.
       setEnvironment(environment);
       camera.fov = freeView.mode === 'walk' ? (life.firstPerson?65:58) : freeView.mode === 'fly' ? 55 : mobile ? 43 : 39;
-      renderer.setPixelRatio(Math.min(devicePixelRatio, mobile ? 1.5 : 2));
-      sunlight.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
-      sunlight.shadow.map?.dispose(); sunlight.shadow.map = null;
+      applyPixelRatio();
+      applyShadowQuality();
       if (overviewFraming) {
         transition = null;
         setPose(viewport().overviewPose);
@@ -508,27 +639,231 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
     animateTo(viewport().overviewPose, 2.1);
   };
   setPose(viewport().overviewPose);
-  // Compile these rarely visible shaders behind the loading screen so their
-  // first use does not stall the player's environment or weapon interaction.
+  /** 预热一组材质，消除「首次可见」时的同步着色器编译尖峰。
+   *  compile() 对传入对象用 traverse 遍历整棵子树（不看 visible），但目标场景的灯光来自
+   *  traverseVisible，因此临时把该组设为可见再调用，保证编译出的 program 与真正进入该
+   *  场景时的灯光状态一致；compile() 的收集是同步的，调用结束即可立刻恢复显隐。 */
+  function precompileGroup(object: THREE.Object3D) {
+    const previous = object.visible;
+    object.visible = true;
+    try { return renderer.compileAsync(object, camera, scene); }
+    finally { object.visible = previous; }
+  }
   const weaponModel = life.group.getObjectByName('campus-demolition-weapon');
   const nightGlow = campus.group.getObjectByName('streetlight-ground-glow');
-  const prepareMaterials = Promise.all([
-    renderer.compileAsync(weatherEffects.group, camera, scene),
-    renderer.compileAsync(skyEffects.group, camera, scene),
-    ...(nightGlow ? [renderer.compileAsync(nightGlow, camera, scene)] : []),
-    ...(weaponModel ? [renderer.compileAsync(weaponModel, camera, scene)] : []),
-  ]).then(() => undefined).catch(error => {
+  // 原来只预热了天气 / 天空 / 霓虹 / 武器视模；隐藏的室内场景与玩法特效组在首次
+  // 进入（cullDistantDetails 把 visible 切为 true）时才编译，造成进入场景的停顿。
+  const precompileTargets: THREE.Object3D[] = [
+    weatherEffects.group, skyEffects.group,
+    ...(nightGlow ? [nightGlow] : []),
+    ...(weaponModel ? [weaponModel] : []),
+    campus.group, life.group,
+    libraryInterior.group, gymInterior.group, teachingInterior.group,
+    ...sloganSigns.map(sign => sign.group),
+  ];
+  const materialTasks = precompileTargets.map(group => precompileGroup(group));
+  await reportLoading(97.1, '正在预热光影');
+  let compiledGroups = 0;
+  let materialError: unknown;
+  // 多组着色器可能同时编译完成；逐组排队上报连续小数进度并各让出一帧，
+  // 避免前半程一直钉在 97%，98、99 才会平滑显示出来。
+  let milestoneQueue: Promise<void> = Promise.resolve();
+  for (const task of materialTasks) {
+    task.then(() => {
+      compiledGroups += 1;
+      const step = compiledGroups;
+      milestoneQueue = milestoneQueue.then(async () => {
+        callbacks.loading?.(97 + (step / materialTasks.length) * 2, '正在预热光影');
+        await nextPaint();
+      });
+    }, error => { materialError ??= error; });
+  }
+  const prepareMaterials = (async () => {
+    await Promise.all(materialTasks.map(task => task.catch(() => undefined)));
+    await milestoneQueue;
+    if (materialError) throw materialError;
+  })().catch(error => {
     console.warn('Interactive scene effects could not be precompiled:', error);
   });
+  // Distance culling for enclosed interiors and small set-dressing groups: an
+  // overview camera cannot see inside opaque shells, yet every mesh inside them
+  // would still cost a draw call. Each entry is shown again as the view nears it.
+  function cullEntry(object: THREE.Object3D, margin: number) {
+    object.updateWorldMatrix(true, true);
+    const box = new THREE.Box3().setFromObject(object);
+    const sphere = new THREE.Sphere();
+    if (box.isEmpty()) { object.getWorldPosition(sphere.center); sphere.radius = 0; }
+    else box.getBoundingSphere(sphere);
+    return { object, center: sphere.center, limit: sphere.radius + margin };
+  }
+  const detailCull: ReturnType<typeof cullEntry>[] = [
+    ...([libraryInterior.group, gymInterior.group, teachingInterior.group].map(group => cullEntry(group, 115))),
+    cullEntry(life.lifeStreet.group, 45),
+    ...[...(life.group.getObjectByName('gate-security')?.children ?? [])].map(child => cullEntry(child, 190)),
+    // The shuttle buses stay visible at every overview distance: they are the
+    // scene's moving focal point and must never pop out when the camera pulls back.
+    ...sloganSigns.map(sign => cullEntry(sign.group, 240)),
+  ];
+  function cullDistantDetails(view: THREE.Vector3) {
+    for (const entry of detailCull) {
+      const visible = view.distanceTo(entry.center) <= entry.limit;
+      if (entry.object.visible !== visible) entry.object.visible = visible;
+    }
+  }
+  /**
+   * 桌面 / 手机通用的远景 draw call 治理：投影不足 0.75 CSS 像素的静态小装饰，
+   * 肉眼不可见却仍各占一次 draw call（实测 1080p 全景约 7600 次，其中数千来自小装饰）。
+   * 环绕/总览/飞行视角全量启用；漫游时只剔除 200 世界单位以外的远处小装饰，
+   * 近景与玩法对象的显隐完全不受干预。
+   */
+  const tinyOverviewCandidates: { mesh: THREE.Mesh; radius: number; center: THREE.Vector3 }[] = [];
+  const tinyHidden = new Set<THREE.Mesh>();
+  let tinyCullReady = false;
+  let tinyCullStamp = 0;
+  void prepareMaterials.then(() => { tinyCullReady = true; });
+  function collectTinyCandidates() {
+    const consider = (root: THREE.Object3D) => {
+      root.traverse(object => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry) return;
+        // 实例化网格（建筑主体、树木等）的实际尺寸和位置在实例矩阵里，
+        // 单位盒几何体的包围球不能代表整体，误判为亚像素小装饰会让整栋楼在远景消失。
+        if ((mesh as THREE.InstancedMesh).isInstancedMesh) return;
+        const geometry = mesh.geometry as THREE.BufferGeometry;
+        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        const base = geometry.boundingSphere?.radius ?? 0;
+        if (base <= 0 || base > 8) return;
+        const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+        if (Array.isArray(material) ? material.some(item => item.transparent) : material?.transparent) return;
+        // 发光、标签、粒子与玩法对象由各自模块控制显隐，保持原样。
+        if (/glow|light|label|text|sprite|halo|effect|particle|snow|rain|marker|weapon|crowd|player/i.test(mesh.name)) return;
+        // 这些亚像素小装饰的阴影同样不可见，却会在每个阴影 pass 里各占一次绘制；
+        // 关掉其投影（不影响主体建筑 / 人物 / 车辆本身的阴影），动态车辆部件除外。
+        if (!/shuttle|wheel|vehicle/i.test(mesh.name)) mesh.castShadow = false;
+        const scale = Math.max(mesh.scale.x, mesh.scale.y, mesh.scale.z);
+        const center = new THREE.Vector3();
+        mesh.getWorldPosition(center);
+        tinyOverviewCandidates.push({ mesh, radius: base * scale, center });
+      });
+    };
+    consider(campus.group);
+    consider(life.group);
+  }
+  collectTinyCandidates();
+  function restoreTinyDetails() {
+    for (const mesh of tinyHidden) if (mesh.visible === false) mesh.visible = true;
+    tinyHidden.clear();
+  }
+  function cullTinyOverviewDetails() {
+    if (!tinyCullReady) {
+      if (tinyHidden.size) restoreTinyDetails();
+      return;
+    }
+    if ((++tinyCullStamp & 7) !== 0) return;   // 每 8 帧重算一次，避免遍历开销
+    const walking = freeView.mode === 'walk';
+    // 1.2–1.5 CSS px 在高 DPI 下仍不足 2 个物理像素，肉眼不可见；
+    // 漫游另有 200 单位近景保护，近处物件显隐完全不受影响。
+    const limit = walking ? 2.2 : 1.2;
+    const focal = Math.max(1, pageBounds.height) / (2 * Math.tan(camera.fov * Math.PI / 360));
+    const view = camera.position;
+    for (const entry of tinyOverviewCandidates) {
+      const distance = view.distanceTo(entry.center);
+      // 漫游近景一律恢复：绝不干预玩法对象附近的小物件显隐。
+      if (walking && distance <= 200) {
+        if (tinyHidden.has(entry.mesh)) {
+          if (!entry.mesh.visible) entry.mesh.visible = true;
+          tinyHidden.delete(entry.mesh);
+        }
+        continue;
+      }
+      const projected = distance > 1 ? entry.radius * focal / distance : Infinity;
+      if (projected < limit) {
+        if (entry.mesh.visible) { entry.mesh.visible = false; tinyHidden.add(entry.mesh); }
+      } else if (tinyHidden.has(entry.mesh)) {
+        if (!entry.mesh.visible) entry.mesh.visible = true;
+        tinyHidden.delete(entry.mesh);
+      }
+    }
+  }
   document.addEventListener('visibilitychange', () => { lastFrame = performance.now(); }, { signal: abort.signal });
+  /** Fit the shadow frustum around what the viewer is looking at and snap its
+   *  centre to the shadow texel grid, so close-ups have crisp edges instead of
+   *  visible pixels and panning never makes shadows crawl. */
+  const shadowRight = new THREE.Vector3();
+  const shadowUp = new THREE.Vector3();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+  const shadowFocus = new THREE.Vector3();
+  let shadowHalf = 600;
+  let lastShadowHour = -1;
+  function updateShadowCamera() {
+    const distance = camera.position.distanceTo(controls.target);
+    const half = THREE.MathUtils.clamp(distance * 0.55, 235, 690);
+    const texel = (half * 2) / sunlight.shadow.mapSize.x;
+    shadowRight.crossVectors(sunDir, worldUp).normalize();
+    shadowUp.crossVectors(shadowRight, sunDir).normalize();
+    shadowFocus.copy(controls.target);
+    const u = shadowFocus.dot(shadowRight), v = shadowFocus.dot(shadowUp);
+    shadowFocus.addScaledVector(shadowRight, Math.round(u / texel) * texel - u);
+    shadowFocus.addScaledVector(shadowUp, Math.round(v / texel) * texel - v);
+    sunlight.target.position.copy(shadowFocus);
+    sunlight.position.copy(shadowFocus).addScaledVector(sunDir, 1200);
+    if (Math.abs(half - shadowHalf) > 0.5) {
+      shadowHalf = half;
+      const sc = sunlight.shadow.camera;
+      sc.left = sc.bottom = -half;
+      sc.right = sc.top = half;
+      sc.updateProjectionMatrix();
+      sunlight.shadow.normalBias = THREE.MathUtils.clamp(half * 0.00025, .06, .16);
+      shadowStale = true;
+    }
+  }
   function frame(now: number) {
     if (disposed) return;
     animation = requestAnimationFrame(frame);
     // A frame scheduled during startup can predate the initial performance.now().
-    const delta = THREE.MathUtils.clamp((now - lastFrame) / 1000, 0, .1);
+    const rawIntervalMs = now - lastFrame;
+    const delta = THREE.MathUtils.clamp(rawIntervalMs / 1000, 0, .1);
     lastFrame = now;
     if (document.hidden || suspended) return;
+    // 帧耗时指数平滑 + 2 秒滞回调节：避免偶发尖峰触发降级，也不在恢复后立刻反复抖动。
+    if (Number.isFinite(rawIntervalMs) && rawIntervalMs > 0) {
+      const interval = Math.min(250, rawIntervalMs);
+      if (interval < 120) frameAvgMs = frameAvgMs * 0.9 + interval * 0.1;
+      if (now - qualityCheckedAt > 2000) {
+        qualityCheckedAt = now;
+        const slowLimit = mobile ? 34 : 42;
+        const fastLimit = mobile ? 20 : 24;
+        const minScale = mobile ? 0.6 : 0.7;
+        if (frameAvgMs > slowLimit) {
+          if (shadowHiRes) { shadowHiRes = false; applyShadowQuality(); }
+          if (qualityScale > minScale) {
+            qualityScale = Math.max(minScale, Math.round((qualityScale - 0.15) * 100) / 100);
+            applyPixelRatio();
+          }
+          fastChecks = 0;
+        } else if (frameAvgMs < fastLimit) {
+          fastChecks++;
+          if (fastChecks >= 2) {
+            if (qualityScale < 1) {
+              qualityScale = Math.min(1, Math.round((qualityScale + 0.1) * 100) / 100);
+              applyPixelRatio();
+            }
+            if (!shadowHiRes && qualityScale >= 1) {
+              shadowHiRes = true;
+              applyShadowQuality();
+            }
+            fastChecks = 0;
+          }
+        } else fastChecks = 0;
+      }
+    }
     elapsed += delta;
+    if (hourTween) {
+      hourTween.elapsed += delta;
+      const t = THREE.MathUtils.clamp(hourTween.elapsed / hourTween.duration, 0, 1);
+      applyLighting(THREE.MathUtils.lerp(hourTween.from, hourTween.to, t * t * (3 - 2 * t)));
+      if (t >= 1) hourTween = null;
+    }
     callbacks.frame(delta);
     const modal = !!document.querySelector('dialog[open]');
     const matchActive = !!badmintonMatch?.active || !!kartMatch?.active;
@@ -557,7 +892,8 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
     else controls.update();
     // Update ambient walkers and traffic before the walk scene so buses and cars
     // can react to this frame's pedestrian positions instead of a one-frame-old crowd.
-    pedestrians.update(elapsed);
+    crowd.update(elapsed, modal ? 0 : delta, environment.hour, freeView.mode === 'walk' && freeView.pose
+      ? { x: freeView.pose.position[0], z: freeView.pose.position[2] } : null);
     traffic.update(modal ? 0 : delta, elapsed, nightLight);
     // 室内外切换：走进图书馆门厅后收起椭圆学术交流中心，回到室外再恢复。
     if (exchangeHall) {
@@ -574,8 +910,14 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
     }
     const follow=life.step(freeView.mode==='walk'?freeView.pose:null,camera,modal?0:delta,elapsed,nightLight,freeView.ride,focusedCat,freeView.vehicleKind);
     if(follow)setPose(follow);
-    renderer.domElement.dataset.cameraPosition = camera.position.toArray().map(v=>v.toFixed(2)).join(',');
-    renderer.domElement.dataset.cameraTarget = controls.target.toArray().map(v=>v.toFixed(2)).join(',');
+    // 调试位姿数据降频写入：原先每帧 4 次数组分配 + 2 次 DOM dataset 写入，
+    // 现在每 6 帧且数值变化时才写，相机 / 场景行为完全不变。
+    if (frameStamp % 6 === 0) {
+      const positionText = `${camera.position.x.toFixed(2)},${camera.position.y.toFixed(2)},${camera.position.z.toFixed(2)}`;
+      const targetText = `${controls.target.x.toFixed(2)},${controls.target.y.toFixed(2)},${controls.target.z.toFixed(2)}`;
+      if (renderer.domElement.dataset.cameraPosition !== positionText) renderer.domElement.dataset.cameraPosition = positionText;
+      if (renderer.domElement.dataset.cameraTarget !== targetText) renderer.domElement.dataset.cameraTarget = targetText;
+    }
     campus.update(elapsed);
     // Aerial perspective separates the nearer facade from distant buildings.
     // At overview height retain the distant limits so the whole model stays legible.
@@ -600,6 +942,21 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
       kartMatch.update(delta);
       kartMatch.applyCamera(camera);
     }
+    // Enclosed interiors and far set dressing are skipped once the camera is far
+    // away; the overview frame then draws only what can actually be seen.
+    cullDistantDetails(camera.position);
+    cullTinyOverviewDetails();
+    updateShadowCamera();
+    // Static scenes reuse the shadow map on alternate frames; while time is
+    // flowing or the slider is dragged, refresh every frame so shadows track
+    // the sun smoothly instead of stepping once a game minute.
+    frameStamp++;
+    const sunMoved = Math.abs(displayHour - lastShadowHour) > 1e-5;
+    if (shadowStale || sunMoved || (frameStamp & 1) === 0) {
+      renderer.shadowMap.needsUpdate = true;
+      shadowStale = false;
+      lastShadowHour = displayHour;
+    }
     renderer.setScissorTest(false);
     renderer.setViewport(0,0,pageBounds.width,pageBounds.height);
     renderer.clear();
@@ -623,18 +980,33 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
   }
   animation = requestAnimationFrame(frame);
   // 调试句柄：控制台 / 自动化截图读取相机、玩家位姿（freeView.pose）与室内外场景统计。
-  (window as unknown as Record<string, unknown>).__walkDebug = { camera, scene, freeView, libraryInterior, gymInterior, THREE };
+  (window as unknown as Record<string, unknown>).__walkDebug = {
+    camera, scene, freeView, libraryInterior, gymInterior, crowd, renderer, controls, THREE,
+    get qualityScale() { return qualityScale; },
+    get frameAvgMs() { return frameAvgMs; },
+    get tinyHidden() { return tinyHidden.size; },
+    get tinyCandidates() { return tinyOverviewCandidates.length; },
+  };
 
   return {
     ready:prepareMaterials,
-    pose, setPose, overview, setEnvironment, setFreeMode,
+    pose, setPose, overview, setEnvironment, setSunHour, setFreeMode,
+    /** 季节切换时轻微改变天空 / 地面 / 雾与日照强度，不改动昼夜曲线。 */
+    setSeasonTone(tone?:SeasonTone){ seasonTone=tone; setEnvironment(environment); },
     walkTo,
     setPlayerCharacter(character:PlayerCharacterId){return life.setPlayerCharacter(character);},
     enterGym, leaveGym,
     get walkingRoutes() { return campus.walkingRoutes; },
+    /** 校园人流与作息调度的只读句柄，供调试与自动化检查当前人数、命中与倒地状态。 */
+    get crowd() { return crowd; },
     /** 潮卫校园生活街（第一 / 第二食堂一层室内）的交互句柄，供漫游浮层读写点单 / 开唱状态。 */
     get lifeStreet() { return life.lifeStreet; },
     get riding(){return !!freeView.ride;},
+    /** 漫游玩家的世界坐标（供时序引擎判定限时委托区域），非漫游状态为 null。 */
+    get walkerPosition(){
+      const walker=freeView.mode==='walk'?freeView.pose:null;
+      return walker?{x:walker.position[0],z:walker.position[2]}:null;
+    },
     /** Selected vehicle on foot, or the one currently being ridden. */
     get vehicleKind(){return freeView.vehicleKind;},
     get ridingKind(){return freeView.ride?.kind??null;},
@@ -758,11 +1130,11 @@ export function createWorld(host: HTMLElement, callbacks: WorldCallbacks, player
       disposed = true;
       badmintonMatch?.dispose(); kartMatch?.dispose();
       cancelAnimationFrame(animation);
-      observer.disconnect(); abort.abort(); releaseLandscapePointer(); freeView.dispose(); controls.dispose(); weatherEffects.dispose(); skyEffects.dispose(); pedestrians.dispose(); buildingLabels.dispose(); landmarkLabels.dispose(); campus.dispose(); christmasTrees.forEach((tree) => tree.dispose()); sloganSigns.forEach((sign) => sign.dispose());
+      observer.disconnect(); abort.abort(); releaseLandscapePointer(); freeView.dispose(); controls.dispose(); weatherEffects.dispose(); skyEffects.dispose(); crowd.dispose(); buildingLabels.dispose(); landmarkLabels.dispose(); campus.dispose(); christmasTrees.forEach((tree) => tree.dispose()); sloganSigns.forEach((sign) => sign.dispose());
       life.dispose(); libraryInterior.dispose(); gymInterior.dispose(); teachingInterior.dispose(); traffic.dispose(); sunlight.shadow.map?.dispose();
       marker.geometry.dispose(); marker.material.dispose(); renderer.dispose(); renderer.domElement.remove(); labelRoot.replaceChildren();
     },
   };
 }
 
-export type World = ReturnType<typeof createWorld>;
+export type World = Awaited<ReturnType<typeof createWorld>>;

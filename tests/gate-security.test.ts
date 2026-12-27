@@ -17,7 +17,7 @@ const occupied: Record<string, { name: string; rect: [number, number, number, nu
     { name: '摆渡车停靠位', rect: [346.2, 351.8, -151.4, -138.6] },
   ],
   gate: [
-    { name: '摆渡车停靠位', rect: [-304.4, -291.7, 329.0, 334.6] },
+    { name: '摆渡车停靠位（校名石旁圣诞树西侧）', rect: [-322.4, -316.8, 326.7, 339.3] },
     { name: '校名石', rect: [-306.4, -277.6, 320.6, 323.5] },
     { name: '校名石绿化带', rect: [-306.5, -277.6, 323.9, 327.1] },
     { name: '门卫', rect: [-281.6, -279.4, 327.1, 329.1] },
@@ -153,10 +153,18 @@ describe('gate security checkpoints, turnstiles and gate lamps', () => {
   });
 
   it('places lotus street lamps around both gates, lights them at night and keeps the pools off by day', () => {
-    expect(GATE_LAMPS).toHaveLength(8);
+    expect(GATE_LAMPS).toHaveLength(5);
     expect(GATE_LAMPS.filter(l => l.gate === 'main-gate')).toHaveLength(4);
-    expect(GATE_LAMPS.filter(l => l.gate === 'gate')).toHaveLength(4);
+    expect(GATE_LAMPS.filter(l => l.gate === 'gate').map(l => l.id)).toEqual(['gate-plaza-east']);
     const gate = createGateSecurity(false);
+    // 校名石校门安检通道东南 / 西南 / 北口的三盏灯已移除，只保留入口广场东侧一盏。
+    for (const removed of ['gate-checkpoint-south-east', 'gate-checkpoint-south-west', 'gate-checkpoint-north']) {
+      expect(GATE_LAMPS.some(l => l.id === removed), `${removed} 不应再出现在路灯清单里`).toBe(false);
+      expect(gate.group.getObjectByName(`gate-security-lamp-${removed}`), `${removed} 不应再生成灯杆`).toBeUndefined();
+    }
+    let gateLamps = 0;
+    gate.group.traverse(o => { if (o.name.startsWith('gate-security-lamp-gate-')) gateLamps++; });
+    expect(gateLamps).toBe(1);
 
     for (const spec of GATE_LAMPS) {
       const lamp = gate.group.getObjectByName(`gate-security-lamp-${spec.id}`)!;

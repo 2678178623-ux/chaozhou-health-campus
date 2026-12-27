@@ -11,7 +11,7 @@
 .experience[data-navigation=walk] :is(.navigation-bar,.brand,.free-heading,.free-pad,#free-help,.labels-layer,.landscape-button){display:none}
 .experience[data-navigation=walk] .header-right{display:contents}
 .experience[data-navigation=walk] .header-right>:not(.audio-settings){display:none}
-.experience[data-navigation=walk] .audio-settings{position:absolute;top:var(--wk-top);right:var(--wk-side)}
+.experience[data-navigation=walk] .audio-settings{position:absolute;top:calc(var(--wk-top) + 5px);right:var(--wk-side)}
 .experience[data-navigation=walk] #free-controls{
   position:absolute;inset:0;transform:none;pointer-events:none;width:auto;height:auto;backdrop-filter:none;
   background:transparent;color:var(--wk-ink);border:0;padding:0;margin:0;box-shadow:none;z-index:9
@@ -35,6 +35,9 @@
 .wk-cat-guide-button{color:#6c4e30}
 .wk-cat-guide-button .icon{color:#a8672c;filter:drop-shadow(0 1px 0 #fff)}
 .wk-cat-guide-button span{font-size:12px;font-weight:700}
+.wk-games-button{color:#155846}
+.wk-games-button .icon{color:#13735c;filter:drop-shadow(0 1px 0 #fff)}
+.wk-games-button span{font-size:12px;font-weight:700}
 .wk-cat-feedback{position:absolute;left:var(--wk-side);top:calc(var(--wk-top) + 108px);display:flex;align-items:center;gap:9px;width:min(220px,calc(100% - 28px));padding:9px 12px;color:#214b3f;pointer-events:none;border-radius:15px}
 .wk-cat-feedback[hidden]{display:none}
 .wk-cat-feedback-paw{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:11px;background:#fff0d2;color:#aa7131}
@@ -53,7 +56,7 @@
 .wk-place button+button{padding-left:2px;color:#436b5a}
 .wk-place .icon{width:17px;height:17px}
 .wk-place{left:var(--wk-side)}
-.wk-tools{right:var(--wk-side)}
+.wk-tools{right:calc(var(--wk-side) + 42px)}
 .wk-tools button:not(:first-child){padding:0 9px}
 .wk-tools button:nth-child(2){padding-left:0}
 .wk-tools .wk-punch{gap:5px;color:#155846;background:#eaf4ea}
@@ -68,7 +71,7 @@
 .wk-map:hover .wk-map-label{background:#16745a}
 .experience .navigation-bar button[data-walk=map]{background:#e3f1df;color:#205643;font-weight:600}
 @media(max-width:940px),(pointer:coarse){
- .walk-hud .wk-nearby-cat{left:calc(var(--wk-side) + 100px);top:calc(var(--wk-top) + 63px)}
+ .walk-hud .wk-nearby-cat{left:var(--wk-side);top:calc(var(--wk-top) + 63px)}
  .wk-map-label{font-size:11px;bottom:-14px;padding:4px 6px;gap:3px}
  .wk-map-label .icon{width:13px;height:13px}
 }
@@ -242,7 +245,7 @@
 @container walk (max-width:940px){
  .experience[data-navigation=walk] .header .environment-switch button span,.wk-place button:first-child span,.wk-shortcuts{display:none}
  .wk-place button,.wk-tools button{font-size:12px;padding:0 7px}
- .wk-cat-guide-button span{display:none}
+ .wk-cat-guide-button span,.wk-games-button span{display:none}
  .wk-place button+button:before,.wk-tools button:nth-child(2):before{margin-right:2px}
  .wk-map{width:92px;height:92px}
 }
@@ -259,7 +262,7 @@
  .walk-hud .wk-jump{position:absolute;right:var(--wk-side);bottom:calc(var(--wk-bottom) + 58px);border-radius:100%;width:52px;height:52px;box-shadow:var(--wk-shade)}
  .wk-jump .icon{width:25px;height:25px}
  .wk-activity{bottom:calc(var(--wk-bottom) + 120px)}
- .wk-map{top:calc(var(--wk-top) + 60px);bottom:auto;right:var(--wk-side);width:88px;height:88px}
+ .wk-map{left:var(--wk-side);right:auto;top:auto;bottom:calc(var(--wk-bottom) + 124px);width:88px;height:88px}
  .wk-shortcuts,.wk-activity kbd{display:none}
  .wk-vehicle kbd{display:none}
  .wk-vehicle button{font-size:12px;min-height:42px;padding:7px 11px;gap:6px}
@@ -274,7 +277,7 @@
  .wk-vehicle .wk-treat-button{min-width:0;padding-left:9px;padding-right:9px}
  .experience[data-navigation=walk] .header .environment-switch{top:calc(var(--wk-top) + 53px);min-height:42px;justify-content:center}
  .experience[data-navigation=walk] .header .environment-switch button{padding:7px;min-width:39px}
- .wk-map{top:calc(var(--wk-top) + 110px);width:77px;height:77px}
+ .wk-map{width:77px;height:77px}
  .wk-tools button:not(:first-child){padding:0 6px}
  .wk-place button+button:before,.wk-tools button:nth-child(2):before{display:none}
  .wk-place button,.wk-tools button{gap:3px;padding:0 6px;font-size:11px}
@@ -368,7 +371,6 @@
 @container walk (max-width:690px) and (max-height:510px){
  .experience[data-navigation=walk]:has(.wk-dialogue:not([hidden])) .header .environment-switch,
  .walk-hud:has(.wk-dialogue:not([hidden])) .wk-jump{display:none}
- .wk-map{top:calc(var(--wk-top) + 54px)}
  .wk-dialogue{right:12px;width:min(214px,38cqw);max-height:calc(100cqh - 118px);overflow:auto;touch-action:pan-y}
  .experience[data-navigation=walk] .wk-dialogue p{font-size:12px;line-height:1.55;margin:6px 0 9px}
  .wk-vehicle button{min-height:34px;padding:4px 9px}
@@ -513,6 +515,7 @@
 .experience[data-navigation=walk][data-demolition=true] .wk-map{display:none}
 @keyframes wk-demolition-camera-kick{0%,100%{transform:translate3d(0,0,0)}18%{transform:translate3d(-5px,2px,0)}42%{transform:translate3d(6px,-2px,0)}68%{transform:translate3d(-3px,1px,0)}86%{transform:translate3d(1px,0,0)}}
 .experience[data-navigation=walk][data-demolition=true].wk-demolition-impact .scene-host{animation:wk-demolition-camera-kick .28s cubic-bezier(.12,.8,.24,1)}
+.experience[data-navigation=walk][data-weapon-armed=true].wk-demolition-impact .scene-host{animation:wk-demolition-camera-kick .28s cubic-bezier(.12,.8,.24,1)}
 @media(pointer:coarse),(max-width:940px){
   .experience[data-navigation=walk][data-demolition=true] .wk-demolition-hud{top:calc(var(--wk-top) + 82px);width:min(350px,calc(100% - 20px));padding:8px 10px}
   .wk-demolition-stats{gap:11px;margin-top:6px}
@@ -522,6 +525,7 @@
   .experience[data-navigation=walk][data-demolition=true] .wk-demolition-fire{bottom:calc(var(--wk-bottom) + 112px);min-height:50px;padding:8px 11px}
 }
 @media(prefers-reduced-motion:reduce){.experience[data-navigation=walk][data-demolition=true].wk-demolition-impact .scene-host{animation:none}}
+@media(prefers-reduced-motion:reduce){.experience[data-navigation=walk][data-weapon-armed=true].wk-demolition-impact .scene-host{animation:none}}
 
 
 /* 羽毛球场「进入 3D 羽毛球对战」金色入口：底部居中，位于快捷键提示条上方 */
@@ -801,8 +805,10 @@
 .wk-merge-hud>footer p{font-size:10.5px;line-height:1.45;color:#9fb5c8}
 @media(max-width:900px){.wk-weapon-toggle span,.wk-weapon-toggle kbd{display:none}}
 @media(max-width:720px){.wk-free-weapon{bottom:calc(var(--wk-bottom) + 150px);width:min(300px,calc(100% - 18px))}.wk-merge-hud{top:calc(var(--wk-top) + 128px);width:min(300px,calc(100% - 18px))}}
-/* 拆除模式的三个容器查询保持文件最末，沿用既有布局测试对“最后一组规则”的约定。 */
+/* 拆除模式的三个容器查询沿用既有布局测试对“最后一组 690px 规则”的约定；人流卡片也在这里收成纯图标式隐藏。 */
 @container walk (max-width:690px){
+  .wk-crowd{display:none}
+  .walk-hud .wk-crowd{display:none}
   .experience[data-navigation=walk][data-demolition=true] .wk-demolition-hud{top:calc(var(--wk-top) + 128px);width:min(338px,calc(100% - 18px));padding:7px 9px}
   .experience[data-navigation=walk][data-demolition=true] .wk-demolition-fire{bottom:calc(var(--wk-bottom) + 108px);min-height:46px}
 }
@@ -881,3 +887,116 @@
 .wk-gym-security{background:#fff4e3;border-color:#f0d3a6;color:#7a4a12}
 .wk-gym-security b{background:#8a4f10;color:#ffe9c2}
 @media(max-width:720px){.wk-library .wk-lib-security{font-size:11px}}
+
+/* ===== 校园人流 / 课程表 HUD、挥拳就绪态与战斗命中提示 ===== */
+.wk-crowd{
+  position:absolute;left:var(--wk-side);top:calc(var(--wk-top) + 58px);z-index:6;
+  width:min(252px,calc(100% - 28px));padding:9px 12px 10px;
+  display:grid;gap:5px;color:#1c4037;pointer-events:none;
+}
+.wk-crowd[hidden]{display:none}
+.wk-crowd>header{display:flex;align-items:baseline;justify-content:space-between;gap:8px}
+.wk-crowd>header strong{font-size:14px;font-weight:750;letter-spacing:.03em;color:#143f36;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wk-crowd>header span{flex:none;font:700 11px/1 ui-monospace,monospace;letter-spacing:.04em;color:#3f6a5c;padding:3px 6px;border-radius:7px;background:#e7f0e4;border:1px solid #d2e0cc;font-variant-numeric:tabular-nums}
+.wk-crowd-period{margin:0;font-size:11px;font-weight:600;color:#2a7360;letter-spacing:.02em}
+.wk-crowd-meter{position:relative;height:6px;border-radius:999px;background:#dfe8d6;overflow:hidden;box-shadow:inset 0 1px 2px #1b3a3220}
+.wk-crowd-meter i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#7bc7a4,#2f9c7a);transition:width .35s ease,background .35s ease}
+.wk-crowd[data-phase=morning-arrival] .wk-crowd-meter i,
+.wk-crowd[data-phase=afternoon-arrival] .wk-crowd-meter i{background:linear-gradient(90deg,#ffd27a,#f0932b)}
+.wk-crowd[data-phase=lunch] .wk-crowd-meter i,
+.wk-crowd[data-phase=evening-rush] .wk-crowd-meter i{background:linear-gradient(90deg,#ff9f6e,#e2533c)}
+.wk-crowd[data-phase=evening-study] .wk-crowd-meter i,
+.wk-crowd[data-phase=late-night] .wk-crowd-meter i{background:linear-gradient(90deg,#8fa6e8,#5568c9)}
+.wk-crowd-counts{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:2px 8px;font-size:11px;color:#48665d}
+.wk-crowd-counts b{font-weight:700;color:#17483d;font-variant-numeric:tabular-nums}
+.wk-crowd-summary{margin:0;font-size:11px;line-height:1.5;color:#48665d}
+.wk-crowd-nearby{display:grid;gap:4px;margin-top:2px;padding-top:7px;border-top:1px dashed #c6d6c0}
+.wk-crowd-nearby[hidden]{display:none}
+.wk-crowd-target{display:flex;align-items:baseline;gap:6px;min-width:0}
+.wk-crowd-target strong{font-size:12px;font-weight:750;color:#143f36;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wk-crowd-target span{flex:none;font-size:10px;font-weight:700;padding:1px 6px;border-radius:6px;background:#e6f0e2;color:#2a6a56;white-space:nowrap}
+.wk-crowd[data-role=pedestrian] .wk-crowd-target span{background:#e3eef8;color:#22577a}
+.wk-crowd[data-role=staff] .wk-crowd-target span{background:#fbeeda;color:#8a531a}
+.wk-crowd-target small{margin-left:auto;font-size:10px;color:#62807a;font-variant-numeric:tabular-nums;white-space:nowrap}
+.wk-crowd-hp{display:flex;gap:4px}
+.wk-crowd-hp i{display:block;flex:1;height:6px;border-radius:999px;background:#dbe4d4;box-shadow:inset 0 1px 2px #1b3a3222}
+.wk-crowd-hp i.is-full{background:linear-gradient(90deg,#61cc93,#1f9b6c)}
+.wk-crowd-hp i.is-down{background:#c9b7b0}
+.wk-crowd-hint{font-size:10.5px;color:#3c6257;line-height:1.4}
+.wk-crowd-nearby[data-ready=true] .wk-crowd-hint{color:#0d6a4c;font-weight:700}
+.wk-crowd-nearby[data-downed=true] .wk-crowd-hint{color:#8a5a2c}
+/* 与导览卡、对话、猫咪提示或挑战 HUD 同时出现时让位，避免互相遮挡 */
+.walk-hud:has(.wk-library:not([hidden])) .wk-crowd,
+.walk-hud:has(.wk-dialogue:not([hidden])) .wk-crowd,
+.walk-hud:has(.wk-cat-feedback:not([hidden])) .wk-crowd,
+.walk-hud:has(.wk-nearby-cat:not([hidden])) .wk-crowd,
+.experience[data-navigation=walk][data-demolition=true] .wk-crowd,
+.experience[data-navigation=walk][data-gatling=true] .wk-crowd,
+.experience[data-navigation=walk][data-flight=true] .wk-crowd,
+.experience[data-navigation=walk][data-snowball=true] .wk-crowd{display:none}
+.wk-tools .wk-punch{transition:background .18s,color .18s,box-shadow .18s}
+.wk-tools .wk-punch.is-ready{background:#c4f0d6;color:#0b5a3d;box-shadow:0 0 0 2px #35b37e66,inset 0 0 0 1px #ffffffb0}
+@media(max-width:940px),(pointer:coarse){
+ .wk-crowd{top:calc(var(--wk-top) + 104px);width:min(236px,calc(100% - 124px));padding:8px 11px 9px}
+}
+@container walk (max-height:510px){
+ .wk-crowd{top:calc(var(--wk-top) + 58px);width:min(230px,calc(100% - 124px));padding:7px 10px 8px;gap:4px}
+ .wk-crowd-summary{display:none}
+}
+.wk-combat-pop{
+  position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);z-index:7;
+  display:flex;align-items:center;gap:9px;padding:7px 15px 7px 11px;border-radius:999px;
+  color:#fff;background:#133c33e6;border:1px solid #ffffff38;box-shadow:0 8px 24px #0a1f1a55;
+  pointer-events:none;white-space:nowrap;
+}
+.wk-combat-pop[hidden]{display:none}
+.wk-combat-pop strong{font:800 19px/1 system-ui,sans-serif;color:#ffe9a8;font-variant-numeric:tabular-nums;letter-spacing:.01em}
+.wk-combat-pop span{display:grid;gap:2px;font-size:12px;font-weight:700;line-height:1.15}
+.wk-combat-pop b{font-weight:750}
+.wk-combat-pop small{font-size:10px;font-weight:600;color:#bfe0d3;letter-spacing:.02em}
+.wk-combat-pop[data-source=gatling] strong{color:#9fe6ff}
+.wk-combat-pop[data-source=rocket] strong{color:#ffb37a}
+.wk-combat-pop[data-tone=down]{background:#5a2414eb;border-color:#ffb27a66}
+.wk-combat-pop[data-tone=down] strong{color:#ffd9a8}
+.wk-combat-pop[data-tone=down] small{color:#ffcfae}
+@keyframes wk-combat-pop-in{0%{opacity:0;transform:translate(-50%,-50%) scale(.82)}55%{opacity:1;transform:translate(-50%,-50%) scale(1.06)}100%{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+.wk-combat-pop.is-pop{animation:wk-combat-pop-in .2s ease-out}
+@media(prefers-reduced-motion:reduce){
+ .wk-combat-pop.is-pop{animation:none}
+ .wk-crowd-meter i{transition:none}
+}
+
+/* ===== 漫游 HUD 响应式防重叠：顶部三组控件分区排布，载具/活动/小地图各占一角 ===== */
+@container walk (max-width:1500px){
+ .experience[data-navigation=walk] .header .environment-switch button span{display:none}
+ .experience[data-navigation=walk] .header .environment-switch button{min-width:39px;padding-inline:8px}
+ .experience[data-navigation=walk] .header .environment-switch{gap:2px}
+}
+@container walk (max-width:1400px){
+ .wk-tools .wk-cat-guide-button span,.wk-tools .wk-games-button span{display:none}
+}
+@container walk (max-width:1280px){
+ .experience[data-navigation=walk] .header .environment-switch{top:calc(var(--wk-top) + 53px);max-width:calc(100% - 2*var(--wk-side))}
+ .wk-vehicle{top:calc(var(--wk-top) + 110px)}
+}
+@container walk (max-width:1180px){
+ .walk-hud .wk-shortcuts{display:none}
+}
+@container walk (max-width:520px){
+ .wk-tools #wk-view{display:none}
+}
+@container walk (max-width:440px){
+ .walk-hud .wk-tools .wk-punch{display:none}
+}
+@container walk (max-width:400px){
+ .wk-tools #wk-weapon-label{display:none}
+ .wk-place strong{max-width:64px}
+}
+@container walk (max-height:580px){
+ .walk-hud .wk-shortcuts,.walk-hud .wk-crowd{display:none}
+ .walk-hud .wk-activity{left:50%;right:auto;transform:translateX(-50%);bottom:var(--wk-bottom)}
+ .wk-vehicle{top:calc(var(--wk-top) + 52px)}
+}
+@container walk (max-width:760px) and (max-height:580px){
+ .experience[data-navigation=walk] .header .environment-switch{left:var(--wk-side);transform:none}
+}

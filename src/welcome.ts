@@ -207,7 +207,7 @@ export function createWelcome(reducedMotion: boolean) {
     const time = reducedMotion || !Number.isFinite(elapsed) ? 0 : elapsed;
     for (const spot of spots) {
       const { stall, bouquet, students } = spot;
-      const distance = position ? position.distanceTo(stall.position) : 0;
+      const distance = position ? position.distanceTo(stall.position) : Infinity;
       if(distance >= 65) spot.greetingSince = -Infinity;
       stall.visible = distance < 350;
       if (!stall.visible) continue;
@@ -217,18 +217,42 @@ export function createWelcome(reducedMotion: boolean) {
       bouquet.rotation.z = reducedMotion ? 0 : .047 * Math.sin(time * 1.47) + .025 * Math.sin(time * 2.71);
       students.forEach(({ student, pivot }, i) => {
         pivot.visible = distance < 120;
-        if (!pivot.visible) return;
+        if (!pivot.visible) {
+          // 远处剔除时把招呼姿态归位，避免残留抬臂。
+          pivot.position.y = 0;
+          const idleArm = student.group.getObjectByName('right-arm');
+          if (idleArm) idleArm.rotation.set(0, 0, (idleArm.userData.restZ as number | undefined) ?? 0);
+          const idleHead = student.group.getObjectByName('head');
+          if (idleHead) idleHead.rotation.z = 0;
+          return;
+        }
         // Avoid snapping through 180 degrees when the visitor passes behind the stand.
         const dx = position && greeting ? local.x - pivot.position.x : -pivot.position.x;
         const dz = position && greeting ? Math.max(1.2, local.z - pivot.position.z) : 8;
         pivot.rotation.y = THREE.MathUtils.clamp(Math.atan2(dx, dz), -1.05, 1.05);
-        // Take turns greeting visitors. Both volunteers wave back on interaction.
-        const t = (time - spot.greetingSince + i * 1.7 + .5) % 5.8;
-        const gesture = !greeting ? 0 : reducedMotion || replying ? 1 :
-          THREE.MathUtils.smoothstep(t,0,.4) * (1-THREE.MathUtils.smoothstep(t,3.55,4.1));
+        // 轮流向来访者挥手；玩家主动打招呼时，所有志愿者一起举手回应。
+        // 抬臂窗口内持续左右摆动，让「打招呼」在远处也一眼可辨。
+        const since = Number.isFinite(spot.greetingSince) ? time - spot.greetingSince : 0;
+        const t = (since + i * 1.7 + .5) % 5.8;
+        const turn = !greeting ? 0 : reducedMotion ? 1 :
+          THREE.MathUtils.smoothstep(t, 0, .35) * (1 - THREE.MathUtils.smoothstep(t, 3.6, 4.15));
+        const gesture = greeting && replying && !reducedMotion ? 1 : turn;
         student.animate(time + i * .51, false);
         const wavingArm = student.group.getObjectByName('right-arm');
-        if (wavingArm) wavingArm.rotation.z = ((wavingArm.userData.restZ as number | undefined) ?? 0) + (gesture ? -.85 * gesture : 0);
+        if (wavingArm) {
+          const restZ = (wavingArm.userData.restZ as number | undefined) ?? 0;
+          const swing = reducedMotion ? 0 : Math.sin(time * 10.5 + i * 1.3);
+          // +z 把垂下的右臂抬到头侧；叠加上下来回摆动和轻微前伸，
+          // 避免像旧版那样把 -(0.85) 加到 restZ 上、手反被躯干挡住。
+          wavingArm.rotation.set(
+            (-.26 + swing * .12) * gesture,
+            0,
+            restZ + (1.92 + swing * .3) * gesture,
+          );
+          const head = student.group.getObjectByName('head');
+          if (head) head.rotation.z = reducedMotion ? 0 : Math.sin(time * 5.2 + i * 1.7) * .055 * gesture;
+          pivot.position.y = reducedMotion ? 0 : Math.abs(Math.sin(time * 5.2 + i * 1.7)) * .032 * gesture;
+        }
       });
     }
   }

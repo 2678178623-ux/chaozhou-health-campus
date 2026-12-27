@@ -295,6 +295,24 @@ function computeSkin(raw: T.BufferGeometry, weight: RigSpec['weight']) {
   return { skinIndex, skinWeight };
 }
 
+/** 量化 GLB（KHR_mesh_quantization）里的归一化整数属性先还原成浮点：
+ *  后续的几何变换与蒙皮权重都按设计坐标逐顶点读取，不能直接写回整数数组。 */
+function toFloatAttribute(attribute: T.BufferAttribute | T.InterleavedBufferAttribute): T.BufferAttribute {
+  if (attribute instanceof T.BufferAttribute && !attribute.normalized && attribute.array instanceof Float32Array) {
+    return attribute;
+  }
+  const { count, itemSize } = attribute;
+  const array = new Float32Array(count * itemSize);
+  for (let i = 0; i < count; i++) {
+    const offset = i * itemSize;
+    array[offset] = attribute.getX(i);
+    if (itemSize > 1) array[offset + 1] = attribute.getY(i);
+    if (itemSize > 2) array[offset + 2] = attribute.getZ(i);
+    if (itemSize > 3) array[offset + 3] = attribute.getW(i);
+  }
+  return new T.BufferAttribute(array, itemSize);
+}
+
 async function loadTemplate(id: ImportedId, onProgress?: (progress: number) => void): Promise<Template | null> {
   const spec = SPECS[id];
   try {
@@ -306,6 +324,10 @@ async function loadTemplate(id: ImportedId, onProgress?: (progress: number) => v
     if (!mesh) return null;
     mesh.updateWorldMatrix(true, false);
     const raw = mesh.geometry.clone();
+    for (const name of Object.keys(raw.attributes)) {
+      const attribute = raw.getAttribute(name);
+      if (attribute) raw.setAttribute(name, toFloatAttribute(attribute));
+    }
     raw.applyMatrix4(mesh.matrixWorld);
     // 部分导出（Blender）以 -X 为正面：先转到 +Z 朝前，再居中与归一。
     if (spec.yaw) raw.applyMatrix4(new T.Matrix4().makeRotationY(spec.yaw));
@@ -348,29 +370,48 @@ async function loadTemplate(id: ImportedId, onProgress?: (progress: number) => v
   }
 }
 
+const preloadIds = Object.keys(SPECS) as ImportedId[];
+const preloadProgress = new Map<ImportedId, number>(preloadIds.map(id => [id, 0]));
+const preloadListeners = new Set<(progress: number) => void>();
+let preloadTask: Promise<boolean> | null = null;
+
+function totalPreloadProgress() {
+  let total = 0;
+  for (const value of preloadProgress.values()) total += value;
+  return total / preloadIds.length;
+}
+
+function reportPreloadProgress(id: ImportedId, progress: number) {
+  preloadProgress.set(id, Math.max(preloadProgress.get(id) ?? 0, Math.min(1, progress)));
+  const total = totalPreloadProgress();
+  for (const listener of preloadListeners) listener(total);
+}
+
 /**
  * 预加载导入角色。需在创建世界之前 await，这样玩家、好友、门卫、
  * 迎新志愿者、行人、运动员都会直接生成 GLB 模型；任何一方失败时
  * `createMascot` 会自动回退到程序化模型，不影响游戏启动。
+ *
+ * 任务在模块内共享：开场页空闲时预热过、或关掉开场后再次调用，
+ * 都会复用同一次下载，并持续向新的监听者回报当前真实进度。
  */
-export async function preloadMascotAssets(onProgress?: (progress: number) => void): Promise<boolean> {
-  const ids = Object.keys(SPECS) as ImportedId[];
-  const progressById = new Map<ImportedId, number>(ids.map(id => [id, 0]));
-  const reportProgress = (id: ImportedId, progress: number) => {
-    progressById.set(id, Math.max(progressById.get(id) ?? 0, Math.min(1, progress)));
-    const total = [...progressById.values()].reduce((sum, value) => sum + value, 0);
-    onProgress?.(total / ids.length);
-  };
-  const results = await Promise.all(ids.map(async id => {
+export function preloadMascotAssets(onProgress?: (progress: number) => void): Promise<boolean> {
+  if (onProgress) {
+    preloadListeners.add(onProgress);
+    onProgress(totalPreloadProgress());
+  }
+  preloadTask ??= Promise.all(preloadIds.map(async id => {
     let task = templates.get(id);
-    if (!task) { task = loadTemplate(id, progress => reportProgress(id, progress)); templates.set(id, task); }
+    if (!task) { task = loadTemplate(id, progress => reportPreloadProgress(id, progress)); templates.set(id, task); }
     const template = await task;
     // Treat completed or failed assets as settled. Failed imports use the existing procedural stand-in.
-    reportProgress(id, 1);
+    reportPreloadProgress(id, 1);
     resolved[id] = template;
     return !!template;
-  }));
-  return results.every(Boolean);
+  })).then(results => results.every(Boolean));
+  return onProgress
+    ? preloadTask.finally(() => { preloadListeners.delete(onProgress); })
+    : preloadTask;
 }
 
 /** 某个 id 的 GLB 模板是否已经就绪。 */

@@ -4,7 +4,10 @@ import { buildings } from '../src/data';
 
 const { renderedWorld, navigation, worldCreation } = vi.hoisted(() => ({
   navigation: { change: (_mode: 'orbit' | 'walk' | 'fly', _orbiting: boolean) => {} },
-  worldCreation: { playerCharacter: '' },
+  worldCreation: {
+    playerCharacter: '',
+    loading: undefined as undefined | ((progress: number, stage: string) => void),
+  },
   renderedWorld: {
     setEnvironment: vi.fn(), focusBuilding: vi.fn(), setCategory: vi.fn(),
     setPlayerCharacter: vi.fn(),
@@ -14,8 +17,12 @@ const { renderedWorld, navigation, worldCreation } = vi.hoisted(() => ({
   },
 }));
 // Keep the real DOM/event flow; GPU behavior has separate environment/geometry tests.
-vi.mock('../src/world', () => ({ createWorld: (_host: HTMLElement, callbacks: { navigationChange: typeof navigation.change }, playerCharacter: string) => {
+vi.mock('../src/world', () => ({ createWorld: (_host: HTMLElement, callbacks: {
+  navigationChange: typeof navigation.change;
+  loading?: (progress: number, stage: string) => void;
+}, playerCharacter: string) => {
   worldCreation.playerCharacter = playerCharacter;
+  worldCreation.loading = callbacks.loading;
   navigation.change = callbacks.navigationChange;
   renderedWorld.setFreeMode.mockImplementation(mode => navigation.change(mode ?? 'orbit',false));
   return renderedWorld;
@@ -33,7 +40,7 @@ beforeAll(async () => {
   await import('../src/main');
   document.querySelector<HTMLButtonElement>('[data-character="naiwa"]')!.click();
   click('[data-action="begin-experience"]');
-  await vi.waitFor(() => expect(document.querySelector('.experience')?.getAttribute('data-ready')).toBe('true'));
+  await vi.waitFor(() => expect(document.querySelector('.experience')?.getAttribute('data-ready')).toBe('true'), { timeout: 5000 });
   expect(worldCreation.playerCharacter).toBe('naiwa');
 });
 
@@ -46,6 +53,28 @@ describe('campus page integration', () => {
     expect(document.querySelector('#loading-percent')?.textContent).toBe('100%');
     expect(document.querySelector('#loading-stage')?.textContent).toBe('正在打开校园');
     expect(document.querySelector('.loading-slogan')?.textContent).toContain('校园的故事');
+  });
+
+  it('advances shader prewarm progress in smooth decimals and always finishes at 100%', () => {
+    const progress = document.querySelector<HTMLElement>('#loading-progress')!;
+    const fill = document.querySelector<HTMLElement>('#loading-progress-fill')!;
+    const percent = document.querySelector<HTMLElement>('#loading-percent')!;
+    try {
+      worldCreation.loading?.(97.4, '正在预热光影');
+      expect(fill.style.width).toBe('97.4%');
+      expect(percent.textContent).toBe('97.4%');
+      expect(progress.getAttribute('aria-valuenow')).toBe('97');
+      expect(document.querySelector('#loading-stage')?.textContent).toBe('正在预热光影');
+      worldCreation.loading?.(98.6, '正在预热光影');
+      expect(fill.style.width).toBe('98.6%');
+      expect(percent.textContent).toBe('98.6%');
+      expect(progress.getAttribute('aria-valuenow')).toBe('99');
+    } finally {
+      worldCreation.loading?.(100, '正在打开校园');
+    }
+    expect(fill.style.width).toBe('100%');
+    expect(percent.textContent).toBe('100%');
+    expect(progress.getAttribute('aria-valuenow')).toBe('100');
   });
 
   it('opens the role switcher and applies a new character without restarting the scene', () => {
@@ -109,12 +138,12 @@ describe('campus page integration', () => {
     click('#rain-toggle');
     click('#sunset-toggle');
     expect(slider!.value).toBe('18');
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 18, weather: 'rain' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 18, weather: 'rain' }));
     slider!.value = '21.25';
     slider!.dispatchEvent(new Event('input', { bubbles: true }));
     expect(document.querySelector('#time-value')?.textContent).toBe('21:15');
     expect(document.querySelector('#night-toggle')?.getAttribute('aria-pressed')).toBe('true');
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 21.25, weather: 'rain' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 21.25, weather: 'rain' }));
     click('#rain-toggle');
     click('#day-toggle');
   });
@@ -122,13 +151,13 @@ describe('campus page integration', () => {
   it('preserves rain when switching time and preserves night when clearing rain', () => {
     click('#rain-toggle');
     click('#night-toggle');
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 22, weather: 'rain' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 22, weather: 'rain' }));
     expect(document.querySelector('#rain-toggle')?.getAttribute('aria-pressed')).toBe('true');
     expect(document.querySelector('#night-toggle')?.getAttribute('aria-pressed')).toBe('true');
     click('#rain-toggle');
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 22, weather: 'clear' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 22, weather: 'clear' }));
     click('#day-toggle');
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 12, weather: 'clear' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 12, weather: 'clear' }));
   });
 
   it('switches rain and snow exclusively, keeping snow through clock changes until toggled off', () => {
@@ -143,19 +172,19 @@ describe('campus page integration', () => {
     expect(document.querySelector('#environment-status')?.textContent).toContain('雪');
     expect(new URLSearchParams(location.search).get('weather')).toBe('snow');
     click('#night-toggle');
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 22, weather: 'snow' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 22, weather: 'snow' }));
     const slider = document.querySelector<HTMLInputElement>('#campus-time')!;
     slider.value = '9.25';
     slider.dispatchEvent(new Event('input'));
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 9.25, weather: 'snow' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 9.25, weather: 'snow' }));
     rain.click();
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 9.25, weather: 'rain' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 9.25, weather: 'rain' }));
     expect(snow.getAttribute('aria-pressed')).toBe('false');
     expect(rain.getAttribute('aria-pressed')).toBe('true');
     expect(new URLSearchParams(location.search).has('weather')).toBe(false);
     snow.click();
     snow.click();
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 9.25, weather: 'clear' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 9.25, weather: 'clear' }));
     expect(snow.getAttribute('aria-pressed')).toBe('false');
     expect(rain.getAttribute('aria-pressed')).toBe('false');
     click('#day-toggle');
@@ -170,7 +199,7 @@ describe('campus page integration', () => {
     slider.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, button: 0, clientX: 122, clientY: 331, cancelable: true }));
     slider.dispatchEvent(new PointerEvent('pointermove', { pointerId: 7, clientX: 150, clientY: 391, cancelable: true }));
     expect(document.querySelector('#time-value')?.textContent).toBe('18:00');
-    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith({ hour: 18, weather: 'rain' });
+    expect(renderedWorld.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 18, weather: 'rain' }));
     slider.dispatchEvent(new PointerEvent('pointerup', { pointerId: 7, clientX: 150, clientY: 451, cancelable: true }));
     expect(document.querySelector('#time-value')?.textContent).toBe('24:00');
     bounds.mockRestore(); root.dataset.forcedLandscape = 'false';

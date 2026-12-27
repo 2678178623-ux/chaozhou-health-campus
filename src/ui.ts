@@ -31,7 +31,7 @@ export function mountUI(selectedMascot: PlayerCharacterId = studentCharacterId) 
   $('#app').innerHTML = `
     <main class="experience" data-time="day" data-weather="clear" data-navigation="orbit" aria-label="云上校园">
       <div class="scene-host" id="scene-host"></div>
-      <div class="fallback-view" id="fallback-view" hidden><img src="${mediaUrl('/media/aerial.webp')}" alt="广东潮州卫生健康职业学院校园航拍" /><p>当前设备使用航拍导览，可通过目录了解校园建筑。</p></div>
+      <div class="fallback-view" id="fallback-view" hidden><img src="${mediaUrl('/media/aerial.webp')}" alt="广东潮州卫生健康职业学院校园航拍" /><p id="fallback-reason">当前设备使用航拍导览，可通过目录了解校园建筑。</p><button class="retry-3d-button" type="button" data-action="retry-3d" id="retry-3d" hidden>重试 3D 场景</button></div>
       <div id="labels" class="labels-layer" aria-label="建筑位置标签"></div>
       <header class="header">
         <a class="brand" href="#" aria-label="回到校园全景" data-action="overview">
@@ -48,7 +48,7 @@ export function mountUI(selectedMascot: PlayerCharacterId = studentCharacterId) 
         </nav>
         <div class="header-right"><span class="daylight" id="environment-status" role="status">${icon('sun')}日光正好</span><button class="icon-button about-button" data-action="about" aria-label="关于云上校园">${icon('info')}</button></div>
       </header>
-      <section class="timebar" aria-label="校园时间"><div class="timebar-heading"><span>${icon('clock')} 校园时刻 <small id="time-period">日光校园</small></span><output id="time-value" for="campus-time">12:00</output></div><input id="campus-time" data-environment type="range" min="0" max="24" step="0.25" value="12" aria-label="调整校园时间" aria-valuetext="12:00"/><div class="timebar-ticks" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></section>
+      <section class="timebar" aria-label="校园时间"><div class="timebar-heading"><span>${icon('clock')} 校园时刻 <small id="time-period">日光校园</small></span><output id="time-value" for="campus-time">12:00</output></div><input id="campus-time" data-environment type="range" min="0" max="24" step="0.01" value="12" aria-label="调整校园时间" aria-valuetext="12:00"/><div class="timebar-ticks" aria-hidden="true"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div></section>
 
       <aside class="explorer" id="explorer" aria-label="校园建筑目录">
         <div class="explorer-hero"><span class="eyebrow"><i></i> WELCOME TO OUR CAMPUS</span><h1 aria-label="校训：向上向善，从严从实">向上向善，<br/><span>从严从实。</span></h1><p>循着光，去看看熟悉的校园。<br/>每一处风景，都值得停留。</p></div>
@@ -109,7 +109,7 @@ export function mountUI(selectedMascot: PlayerCharacterId = studentCharacterId) 
           <span class="loading-progress-fill" id="loading-progress-fill"></span>
         </div>
         <div class="loading-progress-meta"><small id="loading-stage">正在准备校园场景</small><span id="loading-percent">0%</span></div>
-        <small class="loading-slogan">等一等，校园的故事马上开始。</small>
+        <small class="loading-slogan" id="loading-slogan" aria-hidden="true">等一等，校园的故事马上开始。</small>
       </div>
       <div class="toast" id="toast" role="status" hidden></div>
       <section class="character-start" id="character-start" role="dialog" aria-modal="true" aria-labelledby="character-start-title">

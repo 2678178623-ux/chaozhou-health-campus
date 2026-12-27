@@ -1,4 +1,7 @@
 import './style.css';
+import './campus-time.css';
+import { CampusTimeEngine, type QuestProgress, type TimeNotice } from './campus-time';
+import { mountCampusTimeUI, type TimeUIHandle } from './campus-time-ui';
 import { buildings, tourStops } from './data';
 import { TourMachine } from './experience';
 import { icon } from './icons';
@@ -11,14 +14,17 @@ import type { FreeMode } from './free-view';
 import { viewpoints } from './viewpoints';
 import { mediaUrl } from './media';
 import { mountWalkUI } from './walk-ui';
-import { mountCampusAudioSettings, startCampusMusic } from './campus-audio';
+import { mountCampusAudioSettings, preloadCampusEffects, startCampusMusic } from './campus-audio';
 import { walkPlaces } from './walk-places';
 import { teachingInteriorForStop } from './teaching-info';
 import { catSpotFor } from './cat-spots';
 import { selectableMascotIds, studentCharacterId, type PlayerCharacterId } from './mascot';
 import { defaultVehicle, isVehicleKind } from './vehicles';
+import { mountLoadingSlogans } from './loading-screen';
+import { installRuntimeGuards } from './runtime-guard';
+import './touch-adaptation.css';
 
-function startAmbientTrack() { startCampusMusic(); }
+function startAmbientTrack() { startCampusMusic(); preloadCampusEffects(); }
 window.addEventListener('click', startAmbientTrack, { once: true });
 window.addEventListener('keydown', startAmbientTrack, { once: true });
 
@@ -35,6 +41,7 @@ function readPlayerCharacter(): PlayerCharacterId {
 }
 let playerCharacter: PlayerCharacterId = readPlayerCharacter();
 mountUI(playerCharacter);
+const loadingView = mountLoadingSlogans($('#loading-slogan'));
 let world: World | null = null;
 let selectedId: string | null = null;
 let category = 'all';
@@ -43,6 +50,8 @@ let labelsEnabled = true;
 let fallback = false;
 let toastTimer: ReturnType<typeof setTimeout>;
 const experience = $('.experience');
+const releaseRuntimeGuards = installRuntimeGuards(message => toast(message));
+const tourStartHtml = $('#tour-start').innerHTML;
 mountCampusAudioSettings($('.header-right'));
 experience.dataset.playerCharacter = playerCharacter;
 let changingCharacter = false;
@@ -69,12 +78,41 @@ let gatlingMode = params.get('game') === 'gatling';
 let flightMode = params.get('game') === 'flight';
 let mergedLunchMode = params.get('game') === 'lunch-flight';
 let environment: EnvironmentState = { hour: 12, weather: params.get('weather') === 'snow' || snowballMode ? 'snow' : 'clear' };
+/* 校园时序：引擎持有唯一的绝对时间，环境 / 场景 / 人流 / 事件都由它派生。
+   开局沿用原有 12:00，不改动既有取景机位与测试的默认时刻。 */
+const timeEngine = new CampusTimeEngine(environment.hour, 1);
+if (environment.weather !== 'clear') timeEngine.manualWeather(environment.weather === timeEngine.weather ? null : environment.weather);
+let timeUI: TimeUIHandle | null = null;
+/** 引擎回写环境时置位，避免 setEnvironment 又反向手动改引擎。 */
+let applyingTime = false;
+let pausedBeforeShots = false;
+// 时间同步键改用三个标量比较，避免每帧拼接模板字符串。
+let lastTimeMinute = -1;
+let lastTimeWeather = '';
+let lastTimeDay = -1;
+let lastFrameWall = 0;
+/** 委托判定对象逐帧复用（引擎只在 tick / 事件回调内读取，不持有引用）。 */
+const questProgressValue: QuestProgress = { player: null, onFoot: false };
+const playerScratch = { x: 0, z: 0 };
 const findBuilding = (id: string) => buildings.find(building => building.id === id);
 let shotIndex = -1;
 let previousEnvironment: EnvironmentState;
 let walkDestination:string|null=null;
 const walkUI=mountWalkUI(experience,()=>world,travel,syncSceneAddress,
   ()=>setEnvironment({ ...environment, weather:'snow' }),active=>{snowballMode=active;syncSceneAddress();});
+
+let sceneWarmup: Promise<unknown> | null = null;
+/** 开场选择角色时，后台先把三维场景代码与校园伙伴模型拉下来，点「开始探索」后直接复用。 */
+function warmupScene() {
+  if (params.get('view') === 'aerial') return;
+  sceneWarmup ??= Promise.all([import('./world'), import('./mascot-assets')])
+    .then(([, mascots]) => mascots.preloadMascotAssets());
+}
+if (params.get('view') !== 'aerial') {
+  const beginWarmup = () => { setTimeout(warmupScene, 200); };
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => requestAnimationFrame(beginWarmup));
+  else setTimeout(warmupScene, 200);
+}
 
 function syncSceneAddress() {
   const url = new URL(location.href);
@@ -107,6 +145,8 @@ function showShot(index: number) {
   if (!world) return;
   if (shotIndex === -1) {
     previousEnvironment = environment;
+    pausedBeforeShots = timeEngine.paused;
+    timeEngine.setPaused(true);       // 取景机位的时刻不被时间流动覆盖
     stopTour();
     selectedId = null;
     delete experience.dataset.selectedBuilding;
@@ -134,6 +174,7 @@ function leaveShots() {
   $('.shot-controls').hidden = true;
   world?.showShot(null);
   world?.setLabels(labelsEnabled);
+  timeEngine.setPaused(pausedBeforeShots);
   setEnvironment(previousEnvironment);
   syncSceneAddress();
   goOverview();
@@ -234,9 +275,18 @@ function goOverview() {
 }
 
 function setEnvironment(next: EnvironmentState) {
-  environment = { ...next, hour: Math.max(0, Math.min(24, Number.isFinite(next.hour) ? next.hour : 12)) };
+  const snap = timeEngine.snapshot();
+  // 原有滑杆 / 昼夜 / 天气按钮是「手动拨时间」：只改当天时刻或天气覆盖，
+  // 不触发事件，也不破坏引擎的绝对时间轴。
+  if (!applyingTime) {
+    if (Number.isFinite(next.hour) && Math.abs(next.hour - environment.hour) > 1e-6) timeEngine.manualHour(next.hour);
+    if (next.weather !== environment.weather) timeEngine.manualWeather(next.weather === snap.weatherAuto ? null : next.weather);
+  }
+  environment = { ...next, hour: Math.max(0, Math.min(24, Number.isFinite(next.hour) ? next.hour : 12)), seasonTone: snap.calendar.season.tone };
   const period = timeOfDay(environment.hour);
   const weather = environment.weather;
+  const seasonChanged = experience.dataset.season !== snap.calendar.season.key;
+  experience.dataset.season = snap.calendar.season.key;
   experience.dataset.time = period;
   experience.dataset.tone = environment.hour < 7 || environment.hour >= 19 ? 'dark' : 'light';
   experience.dataset.weather = environment.weather;
@@ -244,7 +294,8 @@ function setEnvironment(next: EnvironmentState) {
   const palette = environmentPalette(environment);
   experience.style.setProperty('--sky-top', palette.skyTop);
   experience.style.setProperty('--sky-bottom', palette.skyBottom);
-  world?.setEnvironment(environment);
+  world?.setEnvironment({ hour: environment.hour, weather: environment.weather });
+  if (seasonChanged) world?.setSeasonTone?.(snap.calendar.season.tone);
   for (const time of ['day', 'sunset', 'night']) {
     const button = $(`#${time}-toggle`);
     button.classList.toggle('active', period === time);
@@ -270,6 +321,33 @@ function setEnvironment(next: EnvironmentState) {
   const status = weather === 'clear' ? { day: '日光正好', sunset: '落日余晖', night: '灯火入夜' }[period]
     : { rain: '雨落校园', snow: '雪落校园' }[weather];
   $('#environment-status').innerHTML = icon(symbol) + status;
+  if (!applyingTime) timeUI?.render();
+}
+
+/** 引擎推进 / 控制操作之后：把时间、天气、季节一次性同步到界面与三维场景。 */
+function applyTimeEngine(notices: TimeNotice[] = []) {
+  const snap = timeEngine.snapshot();
+  const weatherChanged = snap.weather !== environment.weather;
+  applyingTime = true;
+  setEnvironment({ hour: snap.hour, weather: snap.weather });
+  applyingTime = false;
+  timeUI?.render(snap);
+  if (notices.length) timeUI?.notices(notices);
+  if (weatherChanged) syncSceneAddress();
+}
+
+/** 委托判定所需的玩家位置；总览 / 飞行视角没有步行角色。 */
+function timeProgress(): QuestProgress {
+  const player = world?.walkerPosition ?? null;
+  if (player) {
+    playerScratch.x = player.x; playerScratch.z = player.z;
+    questProgressValue.player = playerScratch;
+    questProgressValue.onFoot = true;
+  } else {
+    questProgressValue.player = null;
+    questProgressValue.onFoot = false;
+  }
+  return questProgressValue;
 }
 
 function toggleWeather(mode: 'rain' | 'snow') {
@@ -367,6 +445,7 @@ const actions: Record<string, () => void | Promise<void>> = {
   about: () => openDialog('about-dialog'),
   aerial: () => openDialog('aerial-dialog'),
   'close-dialog': () => document.querySelectorAll<HTMLDialogElement>('dialog[open]').forEach(dialog => dialog.close()),
+  'retry-3d': retry3D,
 };
 
 document.addEventListener('click', event => {
@@ -414,8 +493,13 @@ document.querySelectorAll<HTMLDialogElement>('dialog').forEach(dialog => dialog.
   if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
 }));
 
-function useFallback() {
+function useFallback(reason?: string) {
+  if (fallback) return;
   fallback = true;
+  bootGeneration++;
+  bootPromise = null;
+  timeEngine.setPaused(true);      // 航拍是静态照片，不需要流动的时间
+  timeUI?.render();
   stopTour();
   world?.dispose(); world = null;
   leaveShots();
@@ -429,50 +513,120 @@ function useFallback() {
   $('#fallback-view').hidden = false;
   $('#tour-start').textContent = '查看航拍 ↗';
   document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('[data-environment]').forEach(button => { button.disabled = true; button.title = '航拍模式使用原始照片'; });
+  if (reason) $('#fallback-reason').textContent = reason;
+  $<HTMLButtonElement>('#retry-3d').hidden = params.get('view') === 'aerial';
+}
+
+function retry3D() {
+  if (params.get('view') === 'aerial') return;
+  $('#retry-3d').hidden = true;
+  $('#fallback-view').hidden = true;
+  experience.classList.remove('fallback');
+  delete experience.dataset.renderMode;
+  fallback = false;
+  $('#change-character').hidden = false;
+  $('#tour-start').innerHTML = tourStartHtml;
+  document.querySelectorAll<HTMLButtonElement | HTMLInputElement>('[data-navigation-control],[data-environment]')
+    .forEach(button => { button.disabled = false; button.title = ''; });
+  void boot(true);
 }
 
 updateDirectory(); updateTourUI(); setEnvironment(environment);
+timeUI = mountCampusTimeUI(experience, timeEngine, {
+  onChange: () => applyTimeEngine(),
+  progress: timeProgress,
+  toast: message => toast(message),
+});
+applyTimeEngine();
 let bootPromise: Promise<void> | null = null;
+/** 每次启动 / 降级 / 重试递增，防止迟到的异步结果覆盖新会话（双渲染循环）。 */
+let bootGeneration = 0;
+/** 慢设备 / 弱网 / 小窗口下防止加载幕布无限停留。
+ *  固定 60 s 超时会把「正在推进但较慢」的着色器预热误判为卡死并切到航拍，
+ *  因此改为「连续无进度才判定卡死」，并保留绝对上限兜底。 */
+const BOOT_STALL_MS = 45000;
+const BOOT_TIMEOUT_MS = 120000;
+let bootTimer: ReturnType<typeof setTimeout> | undefined;
+let bootActive = false;
+let bootStartedAt = 0;
+let lastProgressAt = 0;
+function watchdogTick() {
+  if (!bootActive || experience.dataset.ready === 'true' || fallback) return;
+  const now = performance.now();
+  if (now - lastProgressAt < BOOT_STALL_MS && now - bootStartedAt < BOOT_TIMEOUT_MS) {
+    bootTimer = setTimeout(watchdogTick, 3000);
+    return;
+  }
+  console.warn('Campus boot stalled; switching to aerial fallback');
+  useFallback('三维场景加载超时，已切换航拍导览；可点击「重试 3D 场景」');
+  $('#loading').hidden = true;
+  experience.dataset.ready = 'true';
+  bootActive = false;
+}
 function setLoadingProgress(progress: number, stage: string) {
-  const value = Math.max(0, Math.min(100, Math.round(progress)));
+  if (bootActive) lastProgressAt = performance.now();
+  // 97→100 的着色器预热按组连续上报小数：宽度保留精确值、百分比显示一位小数，
+  // 让主线程搭建场景期间的进度条不再一格一格地跳，且绝不提前报 100%。
+  const exact = Math.max(0, Math.min(100, progress));
+  const value = Math.round(exact);
   const progressBar = $('#loading-progress');
   progressBar.setAttribute('aria-valuenow', String(value));
   progressBar.setAttribute('aria-valuetext', `${value}%`);
-  $('#loading-progress-fill').style.width = `${value}%`;
-  $('#loading-percent').textContent = `${value}%`;
+  $('#loading-progress-fill').style.width = `${exact}%`;
+  $('#loading-percent').textContent = Number.isInteger(exact) ? `${exact}%` : `${exact.toFixed(1)}%`;
   $('#loading-stage').textContent = stage;
 }
-function boot() {
-  if (bootPromise) return bootPromise;
+function boot(retry = false) {
+  if (bootPromise && !retry) return bootPromise;
+  if (retry) bootPromise = null;
+  if (bootTimer !== undefined) clearTimeout(bootTimer);   // 重试时清理上一代看门狗
+  bootTimer = undefined;
+  const generation = ++bootGeneration;
   $('#loading').hidden = false;
+  delete experience.dataset.ready;
   $('#loading').classList.remove('done');
   $('#loading-progress').setAttribute('aria-busy', 'true');
   setLoadingProgress(2, '正在准备校园场景');
-  bootPromise = initializeWorld();
+  loadingView.start();
+  bootActive = true;
+  bootStartedAt = lastProgressAt = performance.now();
+  bootTimer = setTimeout(watchdogTick, 3000);
+  bootPromise = initializeWorld(generation);
+  void bootPromise.finally(() => {
+    bootActive = false;
+    if (bootTimer !== undefined) clearTimeout(bootTimer);
+    bootTimer = undefined;
+  });
   return bootPromise;
 }
-async function initializeWorld() {
+function isStaleBoot(generation: number) {
+  return generation !== bootGeneration || fallback;
+}
+async function initializeWorld(generation: number) {
   if (params.get('view') === 'aerial') {
     useFallback();
     $('#loading-progress').setAttribute('aria-busy', 'false');
     setLoadingProgress(100, '正在打开校园');
+    loadingView.finish();
     $('#loading').hidden = true;
     experience.dataset.ready = 'true';
     return;
   }
   try {
-    const { createWorld } = await import('./world');
-    const { preloadMascotAssets } = await import('./mascot-assets');
-    // Wait for imported GLB characters before creating the world so all mascot
-    // instances can use their final models. Failed loads keep the procedural stand-ins.
-    setLoadingProgress(12, '正在载入校园伙伴');
-    await preloadMascotAssets(progress => setLoadingProgress(12 + progress * 78, '正在载入校园伙伴'));
-    setLoadingProgress(93, '正在搭建校园空间');
-    world = createWorld($('#scene-host'), {
+    const [{ createWorld }, { preloadMascotAssets }] = await Promise.all([import('./world'), import('./mascot-assets')]);
+    if (isStaleBoot(generation)) return;
+    // 校园伙伴 GLB 与三维场景并行准备：0 → 90 是真实的下载 / 解析进度。
+    setLoadingProgress(10, '正在载入校园伙伴');
+    await preloadMascotAssets(progress => setLoadingProgress(10 + progress * 80, '正在载入校园伙伴'));
+    if (isStaleBoot(generation)) return;
+    // 90 → 100 由 createWorld 每完成一段搭建、每编译完一组着色器逐格上报。
+    setLoadingProgress(90, '正在搭建校园空间');
+    world = await createWorld($('#scene-host'), {
       select: selectBuilding,
       navigationChange: updateNavigation,
       walking:walkUI.update,
       interact:walkUI.interact,
+      loading: (progress, stage) => setLoadingProgress(progress, stage),
       manualControl: () => { if (tour.status !== 'idle') stopTour(); },
       focusPoint: point => {
         stopTour(); selectedId = null;
@@ -485,11 +639,43 @@ async function initializeWorld() {
       frame: delta => {
         if (tour.tick(delta)) { selectBuilding(tour.currentId, true); updateTourUI(); }
         if (tour.status !== 'idle') $('#tour-progress').style.width = `${(tour.currentIndex + tour.progress) / tourStops.length * 100}%`;
+        // 时间只在这里流动。用墙钟时间而非渲染帧 delta（world 会 clamp 到 0.1s），
+        // 这样低帧率或软件渲染下时间流速依然稳定；后台标签页回来最多补 2s。
+        const now = performance.now();
+        const wall = lastFrameWall ? Math.min(2, (now - lastFrameWall) / 1000) : delta;
+        lastFrameWall = now;
+        // 按「游戏分钟 / 天气 / 日期」节流同步场景，既保留隔帧阴影优化，
+        // 也不会漏掉任何一分钟的事件副作用。
+        const notices = timeEngine.tick(wall, timeProgress());
+        const minute = Math.floor(timeEngine.totalHours * 60);
+        if (minute !== lastTimeMinute || timeEngine.weather !== lastTimeWeather || timeEngine.dayIndex !== lastTimeDay) {
+          lastTimeMinute = minute; lastTimeWeather = timeEngine.weather; lastTimeDay = timeEngine.dayIndex;
+          applyTimeEngine(notices);
+        } else if (notices.length) timeUI?.notices(notices);
+        // 事件与时钟仍按游戏分钟节流，太阳/阴影方向则逐帧连续推进，消除跳格感。
+        if (!timeEngine.paused) world?.setSunHour?.(timeEngine.hour);
       },
-      contextLost: () => { useFallback(); toast('三维视图暂时中断，已为你切换校园航拍'); },
+      contextLost: () => {
+        useFallback('三维视图暂时中断，已为你切换校园航拍；可点击「重试 3D 场景」');
+        toast('三维视图暂时中断，已为你切换校园航拍');
+      },
     }, playerCharacter);
-    world.setEnvironment(environment);
+    // 超时 / 上下文丢失已切到航拍时，迟到的场景创建结果必须立即释放，避免双渲染循环与显存占用。
+    if (isStaleBoot(generation)) {
+      world.dispose(); world = null;
+      $('#loading').hidden = true;
+      experience.dataset.ready = 'true';
+      return;
+    }
+    world.setEnvironment({ hour: environment.hour, weather: environment.weather });
+    world.setSeasonTone?.(timeEngine.snapshot().calendar.season.tone);
     await world.ready;
+    if (isStaleBoot(generation)) {
+      world.dispose(); world = null;
+      $('#loading').hidden = true;
+      experience.dataset.ready = 'true';
+      return;
+    }
     experience.dataset.renderMode = '3d';
     const shot = params.get('shot');
     const index = viewpoints.findIndex(view => view.id === shot);
@@ -515,9 +701,10 @@ async function initializeWorld() {
     }
   } catch (error) {
     console.warn('Campus renderer could not initialize:', error);
-    useFallback();
+    useFallback('三维场景载入失败，已切换航拍导览；可点击「重试 3D 场景」');
   }
   setLoadingProgress(100, '正在打开校园');
+  loadingView.finish();
   $('#loading-progress').setAttribute('aria-busy', 'false');
   $('#loading').classList.add('done');
   if(params.get('map')==='1' && shotIndex<0){walkUI.openMap();syncSceneAddress();}
@@ -525,4 +712,4 @@ async function initializeWorld() {
   experience.dataset.ready = 'true';
 }
 if (params.get('view') === 'aerial') void boot();
-window.addEventListener('pagehide', event => { if (!event.persisted) { walkUI.dispose(); world?.dispose(); landscapeBrowsing.dispose(); releaseTimeSlider(); } });
+window.addEventListener('pagehide', event => { if (!event.persisted) { timeUI?.dispose(); walkUI.dispose(); loadingView.dispose(); world?.dispose(); landscapeBrowsing.dispose(); releaseTimeSlider(); releaseRuntimeGuards(); if (bootTimer !== undefined) clearTimeout(bootTimer); } });

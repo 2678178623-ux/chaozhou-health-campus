@@ -71,7 +71,7 @@ describe('aerial camera controls', () => {
     await import('../src/main');
     const root = document.querySelector<HTMLElement>('.experience')!;
     if (!document.querySelector<HTMLElement>('#character-start')!.hidden) click('begin-experience');
-    await vi.waitFor(() => expect(root.dataset.renderMode).toBe('3d'));
+    await vi.waitFor(() => expect(root.dataset.renderMode).toBe('3d'), { timeout: 5000 });
     return root;
   }
 
@@ -100,7 +100,7 @@ describe('aerial camera controls', () => {
       picker.value = String(index);
       picker.dispatchEvent(new Event('change'));
       expect(world.showShot).toHaveBeenLastCalledWith(view);
-      expect(world.setEnvironment).toHaveBeenLastCalledWith({ hour: view.hour, weather: 'clear' });
+      expect(world.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: view.hour, weather: 'clear' }));
       expect(query().get('shot')).toBe(view.id);
     }
     click('shot-exit');
@@ -135,14 +135,14 @@ describe('aerial camera controls', () => {
     expect(document.querySelector<HTMLElement>('.shot-controls')!.hidden).toBe(true);
     expect(query().has('shot')).toBe(false);
     expect(world.setLabels).toHaveBeenLastCalledWith(false);
-    expect(world.setEnvironment).toHaveBeenLastCalledWith({ hour: 16.25, weather: 'rain' });
+    expect(world.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 16.25, weather: 'rain' }));
     expect(slider.value).toBe('16.25');
   });
 
   it.each(['library', 'night'])('opens a shared snowy %s shot and keeps snow through time and viewpoint changes', async id => {
     const root = await openCampus('/?shot=' + id + '&weather=snow&v=demo#campus');
     const view = viewpoints.find(v => v.id === id)!;
-    expect(world.setEnvironment).toHaveBeenLastCalledWith({ hour: view.hour, weather: 'snow' });
+    expect(world.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: view.hour, weather: 'snow' }));
     expect(world.showShot).toHaveBeenLastCalledWith(view);
     expect(document.querySelector('[data-action="shot-snow"]')?.getAttribute('aria-pressed')).toBe('true');
     click('shot-time');
@@ -151,7 +151,7 @@ describe('aerial camera controls', () => {
     expect(root.dataset.weather).toBe('snow');
     expect(query().get('weather')).toBe('snow');
     click('shot-exit');
-    expect(world.setEnvironment).toHaveBeenLastCalledWith({ hour: 12, weather: 'snow' });
+    expect(world.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 12, weather: 'snow' }));
     expect(location.search + location.hash).toBe('?weather=snow&v=demo#campus');
   });
 
@@ -166,16 +166,16 @@ describe('aerial camera controls', () => {
     expect(root.dataset.weather).toBe('clear');
     expect(query().has('weather')).toBe(false);
     click('shot-exit');
-    expect(world.setEnvironment).toHaveBeenLastCalledWith({ hour: 18, weather: 'snow' });
+    expect(world.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 18, weather: 'snow' }));
     expect(query().get('weather')).toBe('snow');
     click('snow');
     click('shots');
     click('shot-snow');
     click('shot-prev');
-    expect(world.setEnvironment).toHaveBeenLastCalledWith({ hour: 21, weather: 'snow' });
+    expect(world.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 21, weather: 'snow' }));
     expect(query().get('weather')).toBe('snow');
     click('shot-exit');
-    expect(world.setEnvironment).toHaveBeenLastCalledWith({ hour: 18, weather: 'clear' });
+    expect(world.setEnvironment).toHaveBeenLastCalledWith(expect.objectContaining({ hour: 18, weather: 'clear' }));
     expect(location.search).toBe('');
   });
 
