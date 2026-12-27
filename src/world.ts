@@ -721,30 +721,55 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   let tinyCullReady = false;
   let tinyCullStamp = 0;
   void prepareMaterials.then(() => { tinyCullReady = true; });
+  /**
+   * 校车车轮的核心可辨认部件（轮胎、胎壁、轮辋、轮毂、中心标）。
+   * 校车以整车为单位是远景的视觉锚点：这些零件几何半径只有 0.1–0.7，
+   * 按亚像素阈值剔除会让整车仍在行驶、四个车轮却整组消失；因此始终绘制，
+   * 仅把更细的轮辐 / 轮毂螺母留给亚像素剔除（近景 200 单位内照常恢复）。
+   */
+  const SHUTTLE_WHEEL_CORE = /^shuttle-wheel-(?:tyre|sidewall|dish|hub|hub-badge|rim-lip)$/i;
+  /**
+   * 台地 / 平台 / 门房 / 安检通道等结构性分组整组不参与亚像素剔除。
+   * 大台面因包围球半径 > 8 本就不在候选里，若把下面 0.3–1m 的地基、支撑、
+   * 护栏立柱按远景亚像素规则隐藏，就会出现「台面还在、底座没了」的悬空错觉；
+   * 这类结构件只有几十个，保留绘制对 draw call 影响可忽略。
+   */
+  const STRUCTURAL_GROUP = /platform|terrace|deck|guardhouse|checkpoint|flag-raising|bridge|grandstand|stand-|stadium-details|gate-security/i;
   function collectTinyCandidates() {
     const consider = (root: THREE.Object3D) => {
-      root.traverse(object => {
+      const visit = (object: THREE.Object3D, inShuttle: boolean, inStructure: boolean) => {
+        const shuttle = inShuttle || /campus-shuttle/i.test(object.name);
+        const structure = inStructure || STRUCTURAL_GROUP.test(object.name);
         const mesh = object as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.geometry) return;
-        // 实例化网格（建筑主体、树木等）的实际尺寸和位置在实例矩阵里，
-        // 单位盒几何体的包围球不能代表整体，误判为亚像素小装饰会让整栋楼在远景消失。
-        if ((mesh as THREE.InstancedMesh).isInstancedMesh) return;
-        const geometry = mesh.geometry as THREE.BufferGeometry;
-        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-        const base = geometry.boundingSphere?.radius ?? 0;
-        if (base <= 0 || base > 8) return;
-        const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(material) ? material.some(item => item.transparent) : material?.transparent) return;
-        // 发光、标签、粒子与玩法对象由各自模块控制显隐，保持原样。
-        if (/glow|light|label|text|sprite|halo|effect|particle|snow|rain|marker|weapon|crowd|player/i.test(mesh.name)) return;
-        // 这些亚像素小装饰的阴影同样不可见，却会在每个阴影 pass 里各占一次绘制；
-        // 关掉其投影（不影响主体建筑 / 人物 / 车辆本身的阴影），动态车辆部件除外。
-        if (!/shuttle|wheel|vehicle/i.test(mesh.name)) mesh.castShadow = false;
-        const scale = Math.max(mesh.scale.x, mesh.scale.y, mesh.scale.z);
-        const center = new THREE.Vector3();
-        mesh.getWorldPosition(center);
-        tinyOverviewCandidates.push({ mesh, radius: base * scale, center });
-      });
+        if (mesh.isMesh && mesh.geometry) {
+          // 车轮核心件始终绘制，但只有轮胎保留投影：胎壁 / 轮辋 / 轮毂等细零件的
+          // 投影在远景本就不可见，逐个进阴影 pass 只会白白吃掉帧率。
+          if (SHUTTLE_WHEEL_CORE.test(mesh.name) && !/tyre$/i.test(mesh.name)) mesh.castShadow = false;
+          // 实例化网格（建筑主体、树木等）的实际尺寸和位置在实例矩阵里，
+          // 单位盒几何体的包围球不能代表整体，误判为亚像素小装饰会让整栋楼在远景消失。
+          // 校车车轮核心部件同样不参与逐零件剔除，见 SHUTTLE_WHEEL_CORE。
+          if (!structure && !SHUTTLE_WHEEL_CORE.test(mesh.name) && !(mesh as THREE.InstancedMesh).isInstancedMesh) {
+            const geometry = mesh.geometry as THREE.BufferGeometry;
+            if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+            const base = geometry.boundingSphere?.radius ?? 0;
+            const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
+            const transparent = Array.isArray(material) ? material.some(item => item.transparent) : material?.transparent;
+            // 发光、标签、粒子与玩法对象由各自模块控制显隐，保持原样。
+            const reserved = /glow|light|label|text|sprite|halo|effect|particle|snow|rain|marker|weapon|crowd|player/i.test(mesh.name);
+            if (base > 0 && base <= 8 && !transparent && !reserved) {
+              // 这些亚像素小装饰的阴影同样不可见，却会在每个阴影 pass 里各占一次绘制；
+              // 关掉其投影（不影响主体建筑 / 车辆主体与车轮的阴影）。
+              if (!/shuttle|wheel|vehicle/i.test(mesh.name)) mesh.castShadow = false;
+              const scale = Math.max(mesh.scale.x, mesh.scale.y, mesh.scale.z);
+              const center = new THREE.Vector3();
+              mesh.getWorldPosition(center);
+              tinyOverviewCandidates.push({ mesh, radius: base * scale, center });
+            }
+          }
+        }
+        for (const child of object.children) visit(child, shuttle, structure);
+      };
+      visit(root, false, false);
     };
     consider(campus.group);
     consider(life.group);
@@ -901,12 +926,14 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
       const hide = !!walker && insideLibraryView(walker.position[0], walker.position[2]);
       if (exchangeHall.visible === hide) exchangeHall.visible = !hide;
     }
-    // 正门自动感应门：漫游玩家走近图书馆 / 体育馆正门时门扇滑开，离开或回到沙盘视角后自动关上。
+    // 自动感应门：漫游玩家走近图书馆 / 体育馆 / 快递站正门与 P3 教室门时门扇滑开，
+    // 离开或回到沙盘视角后自动关上（四处门共用同款配置与开合速度）。
     {
       const walker = freeView.mode === 'walk' ? freeView.pose : null;
       const px = walker ? walker.position[0] : null, pz = walker ? walker.position[2] : null;
       libraryInterior.updateEntrance(delta, px, pz);
       gymInterior.updateEntrance(delta, px, pz);
+      teachingInterior.updateEntrance(delta, px, pz);
     }
     const follow=life.step(freeView.mode==='walk'?freeView.pose:null,camera,modal?0:delta,elapsed,nightLight,freeView.ride,focusedCat,freeView.vehicleKind);
     if(follow)setPose(follow);

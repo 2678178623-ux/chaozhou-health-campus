@@ -45,10 +45,10 @@ export function mountCampusTimeUI(experience: HTMLElement, engine: CampusTimeEng
         <div class="wk-daybar"><span class="wk-daybar-dot" data-el="dot"></span></div>
         <div class="wk-daybar-lbl"><span data-el="sunrise"></span><span data-el="sunset"></span></div>
       </div>
-      <div class="wk-crowd">
-        <div class="wk-crowd-top"><span data-el="crowdLabel"></span><span data-el="crowdPeriod"></span></div>
-        <div class="wk-crowd-summary" data-el="crowdSummary"></div>
-        <div class="wk-crowd-bar"><span data-el="crowdFill"></span></div>
+      <div class="wk-tc">
+        <div class="wk-tc-top"><span data-el="crowdLabel"></span><span data-el="crowdPeriod"></span></div>
+        <div class="wk-tc-summary" data-el="crowdSummary"></div>
+        <div class="wk-tc-bar"><span data-el="crowdFill"></span></div>
       </div>
       <div class="wk-controls">
         <button class="wk-pause" type="button" data-el="pause">暂停</button>

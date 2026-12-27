@@ -132,7 +132,7 @@ describe('体育馆室内模型', () => {
     expect(stats.items).toBeGreaterThan(8000);
     // 三面看台：下层 6 排 + 上层 7 排，每席两个实例（座面 + 靠背）。
     expect(stats.seats).toBeGreaterThan(3500);
-    expect(stats.banners).toBe(17); // 8 面竖幅 + 3 幅标语 + 2 幅活动横幅 + 2 块自动门标牌 + 2 块安检提示牌
+    expect(stats.banners).toBe(20); // 8 面竖幅 + 3 幅标语 + 2 幅活动横幅 + 2 块正门自动门标牌 + 2 块安检提示牌 + 2 块快递站自动门标牌 + 1 块「快递站」字牌
     expect(stats.windows).toBe(144);
     expect(stats.lights).toBeGreaterThan(100); // LED 灯带分段
     // 室内不向场景添加额外灯光（改由实例色自发光补光，避免全校园标准材质多循环 6 盏点光源）。

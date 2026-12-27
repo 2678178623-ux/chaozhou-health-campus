@@ -4,6 +4,10 @@ import { shuttleStationCount, shuttleStopGeometry, type ShuttleFleet, type Shutt
 import { campusCollisionWorld } from './campus-colliders';
 import { trafficLoops } from './road-traffic';
 import { removeSolidCircle, upsertSolidCircle } from './actor-collision';
+import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
+import { createMascot, mascotAppearanceOf, studentCharacterId, type PlayerCharacterId } from './mascot';
+import { hasImportedMascot } from './mascot-assets';
+import { applyShuttleStepPose } from './shuttle-pose';
 
 /**
  * Shuttle stations: a numbered sign, painted boarding / waiting bays and a
@@ -55,8 +59,6 @@ export type ShuttleStation = {
   npcs: () => ShuttleStationNpc[];
 };
 
-type PropKind = 'book' | 'bag' | 'ball' | 'cup' | 'case' | 'folder' | 'camera' | 'flag';
-
 function local(g: StationGeometry, lat: number, s: number): Point {
   return {
     x: g.x + g.door.nx * lat + g.forward.x * s,
@@ -90,22 +92,21 @@ function laneClear(x: number, z: number, radius = 1.02) {
   return true;
 }
 
-/** A place-appropriate student: books at the library, a ball at the stadium,
- *  a case at the dorms, a folder at the training buildings and so on. */
-function stationStyle(g: StationGeometry): { coat: string; prop: PropKind } {
-  const place = g.place;
-  if (place === 'library' || place === 'teaching') return { coat: '#3c7da8', prop: 'book' };
-  if (place.startsWith('canteen')) return { coat: '#e89136', prop: 'cup' };
-  if (['stadium', 'courts', 'badminton-court', 'gym'].includes(place)) return { coat: '#c9563f', prop: 'ball' };
-  if (place.startsWith('dorm') || place === 'staff-dorm') return { coat: '#5279b8', prop: 'case' };
-  if (place.startsWith('training')) return { coat: '#5a9e83', prop: 'folder' };
-  if (place === 'admin') return { coat: '#8e6aa4', prop: 'folder' };
-  if (place === 'hill') return { coat: '#7d9c4f', prop: 'camera' };
-  return { coat: '#087766', prop: 'flag' };
-}
+type StationModel = {
+  root: THREE.Group;
+  body: THREE.Object3D;
+  arms: THREE.Object3D[];
+  legs: THREE.Object3D[];
+};
 
-/** Shared geometry / material palette for all 120 queuing students. */
-function createStationLook() {
+/**
+ * 排队候车乘客统一使用玩家当前选中的角色形象（校服学生 / 吉祥物）。
+ * - GLB 吉祥物：只建一份原型，再以 SkeletonUtils.clone 共享几何与材质，
+ *   每名乘客仅 1 个 SkinnedMesh，120 名乘客也不会拖慢帧率。
+ * - 校服学生 / 无 GLB 的吉祥物：使用与玩家配色一致的轻量程序化模型，
+ *   共享几何与材质，保持原有 draw call 预算。
+ */
+function createPlayerLook(character: PlayerCharacterId) {
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Map<string, THREE.MeshStandardMaterial>();
   const geo = <G extends THREE.BufferGeometry>(g: G) => { geometries.add(g); return g; };
@@ -115,6 +116,22 @@ function createStationLook() {
     if (!m) { m = new THREE.MeshStandardMaterial({ color, roughness }); materials.set(key, m); }
     return m;
   };
+
+  let prototype: THREE.Group | null = null;
+  if (character !== studentCharacterId && hasImportedMascot(character)) {
+    prototype = createMascot(character, 'station-player-prototype').group;
+    prototype.traverse(object => {
+      if (object instanceof THREE.SkinnedMesh) {
+        object.frustumCulled = true;
+        if (!object.geometry.boundingSphere) object.geometry.computeBoundingSphere();
+        if (object.geometry.boundingSphere) object.geometry.boundingSphere.radius += .65;
+        geometries.add(object.geometry);
+        const list = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of list) materials.set(material.uuid, material as THREE.MeshStandardMaterial);
+      }
+    });
+  }
+
   const shared = {
     torso: geo(new THREE.CapsuleGeometry(.24, .42, 4, 10)),
     head: geo(new THREE.SphereGeometry(.19, 12, 10)),
@@ -123,33 +140,104 @@ function createStationLook() {
     arm: geo(new THREE.CapsuleGeometry(.075, .34, 3, 8).translate(0, -.24, 0)),
     leg: geo(new THREE.CapsuleGeometry(.095, .52, 3, 8).translate(0, -.31, 0)),
     shoe: geo(new RoundedBoxGeometry(.19, .1, .3, 2, .04)),
-    book: geo(new RoundedBoxGeometry(.3, .38, .075, 2, .02)),
-    bag: geo(new RoundedBoxGeometry(.44, .48, .2, 2, .07)),
-    ball: geo(new THREE.SphereGeometry(.15, 12, 9)),
-    cup: geo(new THREE.CylinderGeometry(.085, .07, .22, 10)),
-    case: geo(new RoundedBoxGeometry(.3, .44, .17, 2, .04)),
-    folder: geo(new RoundedBoxGeometry(.3, .38, .055, 2, .02)),
-    camera: geo(new RoundedBoxGeometry(.25, .2, .15, 2, .03)),
-    lens: geo(new THREE.CylinderGeometry(.055, .055, .06, 10).rotateX(Math.PI / 2)),
-    flagPole: geo(new THREE.CylinderGeometry(.018, .018, .66, 8)),
-    flag: geo(new THREE.PlaneGeometry(.3, .2)),
+    collar: geo(new THREE.TorusGeometry(.185, .045, 6, 14)),
+    mascotHead: geo(new THREE.SphereGeometry(.36, 14, 12)),
+    mascotBody: geo(new THREE.SphereGeometry(.42, 14, 12)),
+    mascotBelly: geo(new THREE.SphereGeometry(.29, 12, 10)),
+    mascotEye: geo(new THREE.SphereGeometry(.055, 8, 6)),
+    mascotIris: geo(new THREE.SphereGeometry(.032, 8, 6)),
+    mascotArm: geo(new THREE.CapsuleGeometry(.1, .34, 3, 8).translate(0, -.22, 0)),
+    mascotLeg: geo(new THREE.CapsuleGeometry(.125, .3, 3, 8).translate(0, -.18, 0)),
+    mascotFoot: geo(new RoundedBoxGeometry(.24, .1, .28, 2, .04)),
   };
-  const skin = mat('#f6d9bd', .8), dark = mat('#29424a', .78), pants = mat('#33495a');
-  const propMat = (kind: PropKind) => mat({
-    book: '#eee0b6', bag: '#cf6045', ball: '#f8f3e2', cup: '#e9d9b0', case: '#d6a45b',
-    folder: '#f0e6cc', camera: '#3c4b52', flag: '#cf6045',
-  }[kind]);
 
-  type Model = { root: THREE.Group; body: THREE.Group; arms: THREE.Group[]; legs: THREE.Group[] };
-  function person(id: string, coatColor: string, prop: PropKind): Model {
+  const appearance = character === studentCharacterId ? null : mascotAppearanceOf(character);
+  const skin = mat(appearance?.skin ?? '#f4bb91', .8);
+  const coat = mat(appearance?.body ?? '#0b6c58');
+  const belly = mat(appearance?.belly ?? '#fffcf2', .83);
+  const dark = mat(appearance?.hair ?? '#29424a', .78);
+  const pants = mat(appearance?.body ?? '#33495a');
+  const trim = mat('#fffcf2', .88);
+  const eyeWhite = mat(appearance?.eye ?? '#fcf4eb', .45);
+  const iris = mat(appearance?.iris ?? '#4b2b23', .42);
+  const extremity = mat(appearance?.extremity ?? appearance?.body ?? '#0b6c58', .78);
+  const scarf = mat(appearance?.scarf ?? '#a92c37', .78);
+
+  function person(id: string): StationModel {
     const root = new THREE.Group();
     root.name = id;
+    if (prototype) {
+      const copy = cloneSkeleton(prototype);
+      copy.scale.setScalar(1.16);
+      copy.position.y = .18;
+      root.add(copy);
+      return {
+        root,
+        body: copy.getObjectByName('jacket') ?? copy,
+        arms: ['left-arm', 'right-arm'].map(name => copy.getObjectByName(name)).filter((o): o is THREE.Object3D => !!o),
+        legs: ['left-thigh', 'right-thigh'].map(name => copy.getObjectByName(name)).filter((o): o is THREE.Object3D => !!o),
+      };
+    }
+
     const body = new THREE.Group();
+    body.name = 'jacket';
     root.add(body);
-    const coat = mat(coatColor);
+    if (appearance) {
+      // 无 GLB 的吉祥物：大头圆身的轻量程序化剪影，配色与玩家一致。
+      const torso = new THREE.Mesh(shared.mascotBody, coat);
+      torso.position.y = .88; torso.scale.set(1.05, 1.08, .92); torso.castShadow = true;
+      body.add(torso);
+      const patch = new THREE.Mesh(shared.mascotBelly, belly);
+      patch.position.set(0, .78, .22); patch.scale.set(1, 1.05, .55);
+      body.add(patch);
+      const head = new THREE.Mesh(shared.mascotHead, skin);
+      head.position.y = 1.5; head.castShadow = true;
+      body.add(head);
+      if (appearance.scarf) {
+        const scarfRing = new THREE.Mesh(shared.collar, scarf);
+        scarfRing.rotation.x = Math.PI / 2;
+        scarfRing.position.set(0, 1.18, .02); scarfRing.scale.setScalar(1.12);
+        body.add(scarfRing);
+      }
+      for (const side of [-1, 1]) {
+        const eye = new THREE.Mesh(shared.mascotEye, eyeWhite);
+        eye.position.set(side * .14, 1.55, .31);
+        body.add(eye);
+        const pupil = new THREE.Mesh(shared.mascotIris, iris);
+        pupil.position.set(side * .14, 1.55, .355);
+        body.add(pupil);
+      }
+      const arms: THREE.Object3D[] = [], legs: THREE.Object3D[] = [];
+      for (const side of [-1, 1]) {
+        const label = side < 0 ? 'left' : 'right';
+        const arm = new THREE.Group();
+        arm.name = `${label}-arm`;
+        arm.position.set(side * .43, 1.14, 0);
+        const limb = new THREE.Mesh(shared.mascotArm, extremity);
+        limb.castShadow = true;
+        arm.add(limb); body.add(arm); arms.push(arm);
+        const leg = new THREE.Group();
+        leg.name = `${label}-thigh`;
+        leg.position.set(side * .18, .42, 0);
+        const limb2 = new THREE.Mesh(shared.mascotLeg, extremity);
+        limb2.castShadow = true;
+        leg.add(limb2);
+        const foot = new THREE.Mesh(shared.mascotFoot, extremity);
+        foot.position.set(0, -.36, .05);
+        leg.add(foot);
+        body.add(leg); legs.push(leg);
+      }
+      return { root, body, arms, legs };
+    }
+
+    // 校服学生：与玩家角色相同的绿白校服。
     const torso = new THREE.Mesh(shared.torso, coat);
     torso.position.y = 1.03; torso.castShadow = true;
     body.add(torso);
+    const collar = new THREE.Mesh(shared.collar, trim);
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 1.33, 0);
+    body.add(collar);
     const head = new THREE.Mesh(shared.head, skin);
     head.position.y = 1.68; head.castShadow = true;
     body.add(head);
@@ -161,15 +249,17 @@ function createStationLook() {
       eye.position.set(side * .075, 1.69, .178);
       body.add(eye);
     }
-    const arms: THREE.Group[] = [], legs: THREE.Group[] = [];
+    const arms: THREE.Object3D[] = [], legs: THREE.Object3D[] = [];
     for (const side of [-1, 1]) {
+      const label = side < 0 ? 'left' : 'right';
       const arm = new THREE.Group();
+      arm.name = `${label}-arm`;
       arm.position.set(side * .29, 1.32, 0);
       const limb = new THREE.Mesh(shared.arm, coat);
       limb.castShadow = true;
-      arm.add(limb);
-      body.add(arm); arms.push(arm);
+      arm.add(limb); body.add(arm); arms.push(arm);
       const leg = new THREE.Group();
+      leg.name = `${label}-thigh`;
       leg.position.set(side * .13, .68, 0);
       const limb2 = new THREE.Mesh(shared.leg, pants);
       limb2.castShadow = true;
@@ -179,31 +269,18 @@ function createStationLook() {
       leg.add(shoe);
       body.add(leg); legs.push(leg);
     }
-    const decorate = (mesh: THREE.Object3D, x: number, y: number, z: number) => {
-      mesh.position.set(x, y, z);
-      mesh.traverse(o => { if (o instanceof THREE.Mesh) o.castShadow = true; });
-      body.add(mesh);
-    };
-    const tint = propMat(prop);
-    if (prop === 'book' || prop === 'folder') decorate(new THREE.Mesh(shared[prop], tint), 0, 1.06, .29);
-    else if (prop === 'bag') decorate(new THREE.Mesh(shared.bag, tint), 0, 1.07, -.28);
-    else if (prop === 'ball') decorate(new THREE.Mesh(shared.ball, tint), .38, 1.0, .18);
-    else if (prop === 'cup') decorate(new THREE.Mesh(shared.cup, tint), .34, 1.08, .18);
-    else if (prop === 'case') decorate(new THREE.Mesh(shared.case, tint), .37, .78, .12);
-    else if (prop === 'camera') {
-      decorate(new THREE.Mesh(shared.camera, tint), 0, 1.28, .28);
-      decorate(new THREE.Mesh(shared.lens, dark), 0, 1.28, .37);
-    } else {
-      decorate(new THREE.Mesh(shared.flagPole, dark), .36, 1.45, .12);
-      const flag = new THREE.Mesh(shared.flag, new THREE.MeshBasicMaterial({ color: '#cf6045', side: THREE.DoubleSide }));
-      flag.position.set(.51, 1.66, .12);
-      body.add(flag);
-      // The pennant material is tiny and per-person; dispose it with the root.
-      flag.userData.ownMaterial = true;
-    }
     return { root, body, arms, legs };
   }
-  return { person, geometries, materials };
+
+  return {
+    person,
+    get geometries() { return geometries; },
+    get materials() { return materials; },
+    dispose() {
+      geometries.forEach(g => g.dispose());
+      materials.forEach(m => m.dispose());
+    },
+  };
 }
 
 function canvasTexture(width: number, height: number, draw: (g: CanvasRenderingContext2D) => void): THREE.CanvasTexture | null {
@@ -266,7 +343,7 @@ function paintTexture(label: string, arrow: boolean) {
 type Mode = 'idle' | 'walk' | 'climb' | 'stepOut' | 'inside';
 type Npc = {
   id: string;
-  model: ReturnType<ReturnType<typeof createStationLook>['person']>;
+  model: StationModel;
   mode: Mode;
   activity: string;
   visible: boolean;
@@ -289,12 +366,17 @@ type Npc = {
  * Build all station props and their queuing cast. `update` must be called after
  * the fleet's own update so its phase / door state is the current frame's.
  */
-export function createShuttleStations(ground: (x: number, z: number) => number, reducedMotion = false) {
+export function createShuttleStations(
+  ground: (x: number, z: number) => number,
+  reducedMotion = false,
+  playerCharacter: PlayerCharacterId = studentCharacterId,
+) {
   const group = new THREE.Group();
   group.name = 'shuttle-stations';
   const world = campusCollisionWorld();
   const geometry = shuttleStopGeometry();
-  const look = createStationLook();
+  let currentCharacter = playerCharacter;
+  let look = createPlayerLook(playerCharacter);
   const plateMaps: (THREE.CanvasTexture | null)[] = [];
   const boardingPaint = paintTexture('上下车区', true);
   const queuePaint = paintTexture('候车区', false);
@@ -302,7 +384,6 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
   const plane = new THREE.PlaneGeometry(1, 1);
   const stations: ShuttleStation[] = [];
   const allNpcs: Npc[] = [];
-  const npcOwnedMaterials = new Set<THREE.Material>();
 
   function paint(parent: THREE.Object3D, map: THREE.CanvasTexture | null, width: number, depth: number, label: string) {
     const material = new THREE.MeshBasicMaterial({
@@ -395,10 +476,9 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
     frame.add(rail);
   }
 
-  function makeNpc(stationIndex: number, slot: number, coat: string, prop: PropKind): Npc {
+  function makeNpc(stationIndex: number, slot: number): Npc {
     const id = `station-${stationIndex}-npc-${slot}`;
-    const model = look.person(id, coat, prop);
-    model.root.traverse(o => { if (o instanceof THREE.Mesh && o.userData.ownMaterial) npcOwnedMaterials.add(o.material as THREE.Material); });
+    const model = look.person(id);
     group.add(model.root);
     const npc: Npc = {
       id, model, mode: 'inside', activity: 'inside', visible: false,
@@ -460,9 +540,7 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
     const lane = oriented(stationGroup, g, (QUEUE_FRONT + QUEUE_FRONT - (QUEUE_SIZE - 1) * QUEUE_SPACING) / 2, QUEUE_LAT, `shuttle-station-lane-${index}`);
     paint(lane.frame, queuePaint, (QUEUE_SIZE - 1) * QUEUE_SPACING + 1.1, .9, '候车区');
 
-    const style = stationStyle(g);
-    const coats = [style.coat, '#d98a4a', '#4f7fb0', '#a06a9e'];
-    const npcs = Array.from({ length: QUEUE_SIZE + 1 }, (_, i) => makeNpc(index, i, coats[(index + i) % coats.length], style.prop));
+    const npcs = Array.from({ length: QUEUE_SIZE + 1 }, (_, i) => makeNpc(index, i));
     const queue: Npc[] = [];
 
     let engaged = false, eventT = 0, alighted = 0, boarded = 0, boardCount = 0;
@@ -470,6 +548,7 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
     let boardPlan: Npc[] = [];
     let floorLift = 1.02;
     let refillTimer = 0;
+    let bellPulse = 0;
 
     function hide(n: Npc) {
       n.visible = false; n.mode = 'inside'; n.activity = 'inside';
@@ -502,6 +581,8 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
       n.climbFrom = { x: n.x, z: n.z };
       n.climbTo = insideDoor;
       n.climbLift = floorLift;
+      // 面向车门踏步上车，扶手与抬腿动作才不会歪向一侧。
+      n.heading = Math.atan2(insideDoor.x - n.x, insideDoor.z - n.z);
       n.onDone = () => { hide(n); boarded++; };
     }
     function startBoarding(n: Npc) {
@@ -552,6 +633,7 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
     }
     function startEvent(unit: ReturnType<ShuttleFleet['nearest']>) {
       engaged = true; eventT = 0; alighted = 0; boarded = 0; boardCount = 0;
+      bellPulse = 1;
       eventPhase = 'alighting';
       const door = unit ? unit.door() : null;
       floorLift = Math.max(.65, (door?.floor ?? ground(g.x, g.z)) + 1.02 - ground(kerb.x, kerb.z));
@@ -583,13 +665,18 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
       n.model.root.rotation.y = n.heading;
       const bob = reducedMotion ? 0 : (n.moving ? Math.abs(Math.sin(n.walkPhase)) * .028 : Math.sin(time * 1.6 + n.walkPhase) * .006);
       n.model.body.position.y = bob;
+      n.model.body.rotation.x = 0;
       for (let i = 0; i < n.model.arms.length; i++) {
         n.model.arms[i].rotation.x = swing * (i ? -.42 : .42);
         n.model.legs[i].rotation.x = swing * (i ? .46 : -.46);
       }
-      if (n.mode === 'climb' || n.mode === 'stepOut') {
-        n.model.arms[0].rotation.x = n.model.arms[1].rotation.x = -.35;
-        n.model.legs[0].rotation.x = .3; n.model.legs[1].rotation.x = -.2;
+      if (!reducedMotion && (n.mode === 'climb' || n.mode === 'stepOut')) {
+        applyShuttleStepPose(
+          n.model.body, n.model.arms, n.model.legs,
+          n.mode === 'climb' ? 'climb' : 'alight',
+          n.mode === 'climb' ? n.climbT : n.stepT,
+          bob,
+        );
       }
       // Passengers inside the door opening are not solid: keep the boarding
       // sill clear for the player and other road users.
@@ -684,7 +771,10 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
       refillTimer -= dt;
       if (queue.length < QUEUE_SIZE && refillTimer <= 0) spawnRefill();
       for (const n of npcs) updateNpc(n, dt, time);
-      plateMaterial.emissiveIntensity = .16 + night * .5;
+      // 到站响铃时站牌闪亮两下，与「叮咚」铃声同步。
+      bellPulse = Math.max(0, bellPulse - dt * 1.15);
+      const ring = bellPulse > 0 ? bellPulse * (.65 + .35 * Math.sin(eventT * 20)) : 0;
+      plateMaterial.emissiveIntensity = .16 + night * .5 + ring;
     }
 
     const station: ShuttleStation = {
@@ -711,6 +801,26 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
     stations,
     /** Station stand data for the HUD / guide map (no live state inside). */
     get count() { return stations.length; },
+    get playerCharacter() { return currentCharacter; },
+    /** 玩家切换角色时，所有候车乘客同步换成新角色，排队与碰撞状态不变。 */
+    setPlayerCharacter(next: PlayerCharacterId) {
+      if (disposed || next === currentCharacter) return;
+      const oldLook = look;
+      const nextLook = createPlayerLook(next);
+      for (const npc of allNpcs) {
+        const previous = npc.model.root;
+        const replacement = nextLook.person(npc.id);
+        replacement.root.position.copy(previous.position);
+        replacement.root.rotation.copy(previous.rotation);
+        replacement.root.visible = previous.visible;
+        previous.removeFromParent();
+        group.add(replacement.root);
+        npc.model = replacement;
+      }
+      look = nextLook;
+      currentCharacter = next;
+      oldLook.dispose();
+    },
     update(fleet: ShuttleFleet, dt: number, time: number, night = 0) {
       if (disposed) return;
       fleetRef = fleet;
@@ -734,7 +844,6 @@ export function createShuttleStations(ground: (x: number, z: number) => number, 
           if (map) textures.add(map);
         }
       });
-      for (const material of npcOwnedMaterials) materials.add(material);
       for (const map of plateMaps) if (map) textures.add(map);
       if (boardingPaint) textures.add(boardingPaint);
       if (queuePaint) textures.add(queuePaint);

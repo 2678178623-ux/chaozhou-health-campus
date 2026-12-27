@@ -31,6 +31,8 @@ import { EMPTY_CROWD_VIEW, type CampusCrowd } from './campus-crowd';
 import type { CombatEvent } from './combat-types';
 import { createShuttleFleet, type Shuttle } from './shuttle';
 import { createShuttleStations } from './shuttle-stations';
+import { playShuttleArrivalBell, playShuttleHorn, resetShuttleSoundCooldown } from './shuttle-sound';
+import { applyShuttleStepPose } from './shuttle-pose';
 import { ShuttlePassengerCamera } from './shuttle-camera';
 import { createChristmasGiftShow } from './christmas-gifts';
 import { createChristmasTreeChime } from './christmas-sound';
@@ -390,7 +392,43 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
   const gateSecurity=createGateSecurity(reduced);
   friends=createCampusFriends(ground,reduced);
   const fleet=createShuttleFleet(reduced,ground);
-  const stations=createShuttleStations(ground,reduced);
+  const stations=createShuttleStations(ground,reduced,playerCharacter);
+  // 每辆车的到站状态：driving → 停靠时触发响铃，到上车点或玩家在附近时补一声喇叭。
+  const shuttleAudio=fleet.units.map(unit=>({
+    phase:unit.phase, waiting:unit.waiting, stop:unit.stopIndex,
+    lastReminder:0, honks:0,
+  }));
+  function syncShuttleAudioState(){
+    fleet.units.forEach((unit,i)=>{
+      const s=shuttleAudio[i];
+      s.phase=unit.phase; s.waiting=unit.waiting; s.stop=unit.stopIndex; s.honks=0;
+    });
+  }
+  function announceShuttleAudio(time:number, px:number, pz:number){
+    fleet.units.forEach((unit,i)=>{
+      if(unit.isStatic)return;
+      const s=shuttleAudio[i];
+      const door=unit.door();
+      const distance=unit.aboard?0:Math.hypot(px-door.x,pz-door.z);
+      const arrived=s.phase==='driving'&&(unit.phase==='dwelling'||unit.phase==='alighting'||unit.phase==='boarding');
+      if(arrived){
+        playShuttleArrivalBell(distance);
+        if(distance<18||unit.waiting){
+          playShuttleHorn(distance);
+          s.honks=1;
+        }else s.honks=0;
+        s.lastReminder=time;
+      }else if(unit.waiting&&unit.phase==='dwelling'&&distance<12&&!unit.aboard){
+        // 车已在上车点等玩家：每隔几秒轻鸣一声喇叭提醒，最多三次。
+        if(time-s.lastReminder>6.5&&s.honks<3){
+          if(playShuttleHorn(distance))s.honks++;
+          s.lastReminder=time;
+        }
+      }
+      if(unit.phase==='driving')s.honks=0;
+      s.phase=unit.phase; s.waiting=unit.waiting; s.stop=unit.stopIndex;
+    });
+  }
   const christmasGifts=createChristmasGiftShow(ground);
   // 靠近圣诞树自动响铃儿响叮当（两棵相邻则升级为双声部）；远离后重新武装。
   const christmasChime=createChristmasTreeChime();
@@ -413,6 +451,7 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     previousGroup.removeFromParent();
     student=replacement;
     playerCharacter=next;
+    stations.setPlayerCharacter(next);
     snowball.setPlayerCharacter(next==='student'?castMascotIds[0]:next);
     head=student.group.getObjectByName('head')!;
     hand=student.group.getObjectByName('right-hand')!;
@@ -665,6 +704,8 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     treatTube.visible=false;cats.cancelTreat();
     lifeStreet.cancel();
     christmasChime.reset();
+    syncShuttleAudioState();
+    resetShuttleSoundCooldown();
   }
   stop();
   function step(pose:CameraPose|null, camera:T.PerspectiveCamera, dt:number, time:number, night:number, ride:Ride|null=null, focusCat?:string, selected:VehicleKind=defaultVehicle) {
@@ -673,6 +714,7 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     christmasGifts.update(sdt);
     const shuttleInfo=fleet.update(dt,time,night,anim?anim.x:poseX,anim?anim.z:poseZ);
     stations.update(fleet,sdt,time,night);
+    if (pose) announceShuttleAudio(time,poseX,poseZ);
     if (!pose) {
       removeTrafficAgent('local-player');
       if(active)stop();
@@ -839,6 +881,16 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
         snowballThrowTime>0?1-snowballThrowTime/.48:0,
         shootAnimTime>0?1-shootAnimTime/.82:0);
       student.group.rotation.x=anim?anim.lean:0;
+      if(anim&&!reduced&&(anim.stage==='climb'||anim.stage==='alight')){
+        // 玩家上车 / 下车与候车乘客使用同一套角色动作（身体前倾已由 anim.lean 控制）。
+        applyShuttleStepPose(
+          undefined,
+          ['left-arm','right-arm'].map(n=>student.group.getObjectByName(n)).filter((o):o is T.Object3D=>!!o),
+          ['left-thigh','right-thigh'].map(n=>student.group.getObjectByName(n)).filter((o):o is T.Object3D=>!!o),
+          anim.stage,
+          anim.t/(anim.stage==='climb'?CLIMB_TIME:ALIGHT_TIME),
+        );
+      }
       treatTube.visible=treatHeld;
     }
     if(demolition.state.armed||dormGatling.state.active)student.holdWeapon();

@@ -26,7 +26,7 @@
  */
 import * as THREE from 'three';
 import type { CameraPose } from './types';
-import { SECURITY_NOTICES, drawAutoDoorSign, drawSecurityNotice } from './security-notice';
+import { SECURITY_NOTICES, drawAutoDoorSign, drawCourierStationSign, drawSecurityNotice } from './security-notice';
 
 /** 一层地胶场地面：与外壳正门三级台阶的顶级踏步（0.7）齐平。 */
 export const GYM_FLOOR_Y = 0.7;
@@ -190,14 +190,37 @@ export interface GymInteriorHandle {
   dispose(): void;
   /** 夜晚 / 黄昏时窗扇透光减弱、室内灯光更亮。 */
   setNight(strength: number): void;
-  /** 正门自动感应门：每帧传入漫游玩家位置（世界坐标；不在漫游传 null）。走近滑开、离开自动关上。 */
+  /** 正门与快递站自动感应门：每帧传入漫游玩家位置（世界坐标；不在漫游传 null）。走近滑开、离开自动关上。 */
   updateEntrance(dt: number, px?: number | null, pz?: number | null): void;
-  /** 自动门开启程度：0 关闭，1 全开。 */
+  /** 正门自动门开启程度：0 关闭，1 全开。 */
   readonly entranceOpen: number;
+  /** 快递站自动门开启程度：0 关闭，1 全开。 */
+  readonly courierOpen: number;
 }
 
 /** 体育馆正门自动感应门的触发半径（以门洞中心为圆心，米）。 */
 export const GYM_AUTO_DOOR_RADIUS = 5.4;
+
+/**
+ * 体育馆正门右侧玻璃前廊的「快递站」入口：按旁边正门自动感应门的同款配置建模
+ * （门框、双扇玻璃推拉门、红外感应器、门楣「自动门」标牌），门旁另加「快递站」字样。
+ * 坐标沿用体育馆建筑本地坐标（世界坐标 = GYM_CENTER + 本地坐标）。
+ */
+export const COURIER_STATION = {
+  /** 门洞中心 x：正门门洞 -8.4..3.4 以东的第一跨玻璃（玫红竖梃在 x=3.4 与 x=16.4）。 */
+  x: 11.5,
+  /** 门洞宽度与门扇高度。 */
+  doorWidth: 2.8,
+  doorHeight: 2.6,
+  /** 门扇所在 z：正门玻璃格栅外侧。 */
+  z: -26.6,
+  /** 门洞中心（世界坐标），也是感应触发圆心。 */
+  worldX: GYM_CENTER.x + 11.5,
+  worldZ: GYM_CENTER.z - 26.6,
+} as const;
+
+/** 快递站自动门触发半径：与旁边体育馆正门完全同款。 */
+export const COURIER_AUTO_DOOR_RADIUS = GYM_AUTO_DOOR_RADIUS;
 
 export function createGymInterior(): GymInteriorHandle {
   const group = new THREE.Group();
@@ -960,7 +983,10 @@ export function createGymInterior(): GymInteriorHandle {
   board('gym-event-banner-front', H.eventBanner, drawEventBanner(H.eventBanner), 2424, 92, 19.5, 0.74, -13.0, y0 + 2.98, -(FZ - ROW - 0.12), 0);
 
   let gymDoorOpen = 0;
+  let courierDoorOpen = 0;
   let gymDoorUpdate: (dt: number, px?: number | null, pz?: number | null) => void = () => {};
+  let frontDoorUpdate: (dt: number, px?: number | null, pz?: number | null) => void = () => {};
+  let courierDoorUpdate: (dt: number, px?: number | null, pz?: number | null) => void = () => {};
 
   // =========================================================================
   // 9. 正门入口：钢框 + 玻璃侧窗 + 自动感应推拉门（9b）+ 地垫 + 两侧绿植
@@ -1059,7 +1085,7 @@ export function createGymInterior(): GymInteriorHandle {
       right.position.x = closed.right + travel * eased;
     };
     setOpen(0);
-    gymDoorUpdate = (dt: number, px?: number | null, pz?: number | null) => {
+    frontDoorUpdate = (dt: number, px?: number | null, pz?: number | null) => {
       const lx = typeof px === 'number' ? px - GYM_CENTER.x : NaN;
       const lz = typeof pz === 'number' ? pz - GYM_CENTER.z : NaN;
       const near = Number.isFinite(lx) && Number.isFinite(lz) && Math.hypot(lx + 2.5, lz + 26.4) < GYM_AUTO_DOOR_RADIUS;
@@ -1069,6 +1095,88 @@ export function createGymInterior(): GymInteriorHandle {
       setOpen(target > gymDoorOpen ? Math.min(target, gymDoorOpen + d * speed) : Math.max(target, gymDoorOpen - d * speed));
     };
   }
+
+  // =========================================================================
+  // 9c. 快递站入口：与旁边正门自动感应门同款配置 + 门旁「快递站」字样
+  // 体育馆正门（x -8.4..3.4）右侧第一跨玻璃前廊，按用户要求做成和旁边那扇门一样的
+  // 自动门配置；门旁挂「快递站」字牌，从足球场 / 漫游到达点方向走来即可看到。
+  // =========================================================================
+  {
+    const c = COURIER_STATION, cx = c.x, zOut = c.z;
+    const baseY = y0;                       // 与正门同处三级台阶顶级（0.7）
+    const leafW = c.doorWidth / 2, leafH = c.doorHeight, travel = leafW + .02;
+    const frameMat = new THREE.MeshStandardMaterial({ color: '#b9c0c6', metalness: .62, roughness: .32 });
+    const glassMat = new THREE.MeshPhysicalMaterial({ color: '#d8eef0', roughness: .08, metalness: .04, transparent: true, opacity: .32, depthWrite: false, side: THREE.DoubleSide });
+    const bandMat = new THREE.MeshBasicMaterial({ color: '#f0c14a', toneMapped: false });
+    const sensorMat = new THREE.MeshStandardMaterial({ color: '#15191d', metalness: .4, roughness: .5 });
+    const ledMat = new THREE.MeshBasicMaterial({ color: '#5ff09a', toneMapped: false });
+    for (const m of [frameMat, glassMat, bandMat, sensorMat, ledMat]) materials.add(m);
+
+    // 门框、门楣与门槛（静态，进合批）
+    mb('#2a2f35', .16, leafH + .34, .3, cx - leafW - .08, baseY + (leafH + .34) / 2, zOut - .02);
+    mb('#2a2f35', .16, leafH + .34, .3, cx + leafW + .08, baseY + (leafH + .34) / 2, zOut - .02);
+    mb('#2a2f35', c.doorWidth + .32, .18, .3, cx, baseY + leafH + .26, zOut - .02);
+    mb('#c7b27a', c.doorWidth, .025, .12, cx, baseY + .012, zOut);
+
+    const leafPart = (leaf: THREE.Group, name: string, w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
+      const geo = new THREE.BoxGeometry(w, h, d); geometries.push(geo);
+      const mesh = new THREE.Mesh(geo, mat); mesh.name = name; mesh.position.set(x, y, z); mesh.raycast = () => {};
+      leaf.add(mesh);
+    };
+    /** 关门时两扇在中缝 cx 相接，开门时各向本侧滑开 travel 米。 */
+    const makeLeaf = (side: -1 | 1) => {
+      const leaf = new THREE.Group();
+      leaf.name = side < 0 ? 'courier-auto-door-leaf-left' : 'courier-auto-door-leaf-right';
+      leafPart(leaf, `${leaf.name}-glass`, leafW - .14, leafH - .14, .025, 0, 0, 0, glassMat);
+      leafPart(leaf, `${leaf.name}-top`, leafW, .07, .05, 0, leafH / 2 - .035, 0, frameMat);
+      leafPart(leaf, `${leaf.name}-bottom`, leafW, .09, .05, 0, -leafH / 2 + .045, 0, frameMat);
+      leafPart(leaf, `${leaf.name}-stile-a`, .07, leafH, .05, -leafW / 2 + .035, 0, 0, frameMat);
+      leafPart(leaf, `${leaf.name}-stile-b`, .07, leafH, .05, leafW / 2 - .035, 0, 0, frameMat);
+      leafPart(leaf, `${leaf.name}-band`, leafW - .14, .085, .012, 0, 1.1 - leafH / 2, 0, bandMat);
+      leafPart(leaf, `${leaf.name}-pull`, .035, .9, .07, -side * (leafW / 2 - .1), 1.22 - leafH / 2, -.045, frameMat);
+      leaf.position.set(side < 0 ? cx - leafW / 2 : cx + leafW / 2, baseY + .04 + leafH / 2, zOut);
+      group.add(leaf);
+      return leaf;
+    };
+    const left = makeLeaf(-1), right = makeLeaf(1);
+
+    // 门楣红外感应器 + 指示灯（门外侧，与正门同款）
+    const sensor = new THREE.Mesh(new THREE.BoxGeometry(.4, .1, .12), sensorMat);
+    geometries.push(sensor.geometry);
+    sensor.name = 'courier-auto-door-sensor'; sensor.position.set(cx, baseY + leafH + .38, zOut - .06); sensor.raycast = () => {};
+    const led = new THREE.Mesh(new THREE.BoxGeometry(.1, .035, .02), ledMat);
+    geometries.push(led.geometry);
+    led.name = 'courier-auto-door-sensor-led'; led.position.set(0, 0, -.062); led.raycast = () => {};
+    sensor.add(led); group.add(sensor);
+
+    // 门楣「自动门」标牌（内外双面，与正门同款文案）
+    board('courier-auto-door-sign', '自动门 · 感应开启', (ctx, w, h) => drawAutoDoorSign(ctx, w, h, 'gym'), 720, 150, 1.8, .38, cx, baseY + leafH + .7, zOut - .14, Math.PI);
+    board('courier-auto-door-sign-in', '自动门 · 感应开启', (ctx, w, h) => drawAutoDoorSign(ctx, w, h, 'gym'), 720, 150, 1.8, .38, cx, baseY + leafH + .7, zOut + .05, 0);
+    // 门旁「快递站」字牌：面向 −Z 来向，挂在玻璃格栅外侧，避开 x=16.4 的玫红竖梃
+    board('courier-station-sign', '快递站', (ctx, w, h) => drawCourierStationSign(ctx, w, h), 960, 300, 2.6, .82, cx + 2.6, baseY + 2.05, zOut - .18, Math.PI);
+
+    const setOpen = (value: number) => {
+      courierDoorOpen = Math.max(0, Math.min(1, value));
+      const eased = courierDoorOpen * courierDoorOpen * (3 - 2 * courierDoorOpen);
+      left.position.x = cx - leafW / 2 - travel * eased;
+      right.position.x = cx + leafW / 2 + travel * eased;
+    };
+    setOpen(0);
+    courierDoorUpdate = (dt: number, px?: number | null, pz?: number | null) => {
+      const near = typeof px === 'number' && typeof pz === 'number' && Number.isFinite(px) && Number.isFinite(pz)
+        && Math.hypot(px - c.worldX, pz - c.worldZ) < COURIER_AUTO_DOOR_RADIUS;
+      const d = Number.isFinite(dt) ? Math.max(0, Math.min(dt, .12)) : 0;
+      const target = near ? 1 : 0;
+      const speed = near ? 1 / .42 : 1 / .62;
+      setOpen(target > courierDoorOpen ? Math.min(target, courierDoorOpen + d * speed) : Math.max(target, courierDoorOpen - d * speed));
+    };
+  }
+
+  // 正门与快递站两处自动门共用一次每帧更新，配置、开合速度与触发半径保持一致。
+  gymDoorUpdate = (dt: number, px?: number | null, pz?: number | null) => {
+    frontDoorUpdate(dt, px, pz);
+    courierDoorUpdate(dt, px, pz);
+  };
 
   // =========================================================================
   // 10. 合并为少量 InstancedMesh（自发光补光，不向场景添加额外灯光）
@@ -1150,6 +1258,7 @@ export function createGymInterior(): GymInteriorHandle {
     group,
     updateEntrance(dt: number, px?: number | null, pz?: number | null) { gymDoorUpdate(dt, px, pz); },
     get entranceOpen() { return gymDoorOpen; },
+    get courierOpen() { return courierDoorOpen; },
     setNight(strength: number) {
       const k = Math.max(0, Math.min(1, strength));
       winUpperMat.color.setScalar(1 - 0.62 * k);

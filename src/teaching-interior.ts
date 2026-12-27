@@ -13,11 +13,21 @@ import {
   HALL_EAST, HALL_MAIN, TEACHING_FLOOR_Y, TEACHING_CEILING_Y, p4Sag, p4TierStart, p3TierStart,
   type ClassroomId, type Rect,
 } from './teaching-info';
+import { drawAutoDoorSign } from './security-notice';
 
 export interface TeachingInteriorHandle {
   group: THREE.Group;
+  /** P3 中阶梯教室自动感应门：每帧传入漫游玩家位置（世界坐标；不在漫游传 null）。走近滑开、离开自动关上。 */
+  updateEntrance(dt: number, px?: number | null, pz?: number | null): void;
+  /** 自动门开启程度：0 关闭，1 全开。 */
+  readonly entranceOpen: number;
   dispose(): void;
 }
+
+/** P3 中阶梯教室自动感应门的触发半径（以楼梯顶门洞中心为圆心，米）。 */
+export const TEACHING_AUTO_DOOR_RADIUS = 5.4;
+/** P3 门洞中心（世界坐标）：五级楼梯上到后区平台正对的门。 */
+export const P3_DOOR_CENTER = { x: -139.0, z: -142.54 } as const;
 
 const FLOOR = TEACHING_FLOOR_Y;
 const CEIL = TEACHING_CEILING_Y;
@@ -409,6 +419,10 @@ export function createTeachingInterior(): TeachingInteriorHandle {
   const geometries: THREE.BufferGeometry[] = [];
   const curtainMaterials: THREE.Material[] = [];
 
+  // P3 教室自动感应门：与图书馆 / 体育馆正门同款配置（两扇玻璃推拉门 + 感应器 + 门楣标牌）。
+  let autoDoorOpen = 0;
+  let entranceDoorUpdate: (dt: number, px?: number | null, pz?: number | null) => void = () => {};
+
   function canvasTexture(wpx: number, hpx: number, draw: (ctx: Ctx, w: number, h: number) => void) {
     if (typeof document === 'undefined') return null;
     const canvas = document.createElement('canvas'); canvas.width = wpx; canvas.height = hpx;
@@ -793,16 +807,67 @@ export function createTeachingInterior(): TeachingInteriorHandle {
     const doorH = door.top - FLOOR;
     for (const x of [door.from, door.to]) mb(PALETTE.bronzeDark, .08, doorH + .06, .42, x, FLOOR + doorH / 2, maxZ + .16);
     mb(PALETTE.bronzeDark, door.to - door.from + .16, .085, .42, (door.from + door.to) / 2, door.top + .02, maxZ + .16);
-    // 门扇：铰接在东侧门套，向大厅走廊一侧敞开约 104°，让出中央过道正对 P3 后区
+    // P3 教室自动感应门：与图书馆 / 体育馆正门同款配置。原先是铰接的半开木门，
+    // 玩家沿五级楼梯上到门洞仍像被门板挡住；改成走近自动滑开、离开自动关上（常开可用）。
     {
-      const leafW = 1.74, leafH = doorH - .06, leafAng = -1.82;
-      const hx = door.to, hz = maxZ + .2, dx = Math.cos(leafAng), dz = -Math.sin(leafAng);
-      const lx = hx + dx * leafW / 2, lz = hz + dz * leafW / 2, ly = FLOOR + .03 + leafH / 2;
-      wb('#9a7a4f', leafW, leafH, .06, lx, ly, lz, leafAng);
-      // 上半部磨砂观察窗（略厚于门扇，两面可见）
-      gb('#e6ece7', leafW - .5, .74, .075, lx, ly + .5, lz, leafAng);
-      // 执手与门吸
-      mb('#6f7573', .3, .05, .09, hx + dx * (leafW - .18), ly - .1, hz + dz * (leafW - .18), leafAng);
+      const doorZ = maxZ + .16, leafW = (door.to - door.from) / 2, leafH = doorH - .06, travel = leafW + .02;
+      const frameMat = new THREE.MeshStandardMaterial({ color: '#2b343c', metalness: .7, roughness: .32 });
+      const glassMat = new THREE.MeshPhysicalMaterial({ color: '#bfe0e8', roughness: .08, metalness: .05, transparent: true, opacity: .34, depthWrite: false, side: THREE.DoubleSide });
+      const bandMat = new THREE.MeshBasicMaterial({ color: '#f0c14a', toneMapped: false });
+      const sensorMat = new THREE.MeshStandardMaterial({ color: '#15191d', metalness: .4, roughness: .5 });
+      const ledMat = new THREE.MeshBasicMaterial({ color: '#5ff09a', toneMapped: false });
+      for (const m of [frameMat, glassMat, bandMat, sensorMat, ledMat]) materials.add(m);
+      const leafPart = (leaf: THREE.Group, name: string, w: number, h: number, d: number, x: number, y: number, z: number, mat: THREE.Material) => {
+        const geo = new THREE.BoxGeometry(w, h, d); geometries.push(geo);
+        const mesh = new THREE.Mesh(geo, mat); mesh.name = name; mesh.position.set(x, y, z); mesh.raycast = () => {};
+        leaf.add(mesh);
+      };
+      /** side = -1 西门扇（x 负半侧）、+1 东门扇；关门时两扇在中缝相接。 */
+      const makeLeaf = (side: -1 | 1) => {
+        const leaf = new THREE.Group();
+        leaf.name = side < 0 ? 'p3-auto-door-leaf-left' : 'p3-auto-door-leaf-right';
+        leafPart(leaf, `${leaf.name}-glass`, leafW - .12, leafH - .14, .025, 0, 0, 0, glassMat);
+        leafPart(leaf, `${leaf.name}-top`, leafW, .07, .05, 0, leafH / 2 - .035, 0, frameMat);
+        leafPart(leaf, `${leaf.name}-bottom`, leafW, .09, .05, 0, -leafH / 2 + .045, 0, frameMat);
+        leafPart(leaf, `${leaf.name}-stile-a`, .07, leafH, .05, -leafW / 2 + .035, 0, 0, frameMat);
+        leafPart(leaf, `${leaf.name}-stile-b`, .07, leafH, .05, leafW / 2 - .035, 0, 0, frameMat);
+        leafPart(leaf, `${leaf.name}-band`, leafW - .12, .085, .012, 0, 1.1 - leafH / 2, 0, bandMat);
+        leaf.position.set(side < 0 ? door.from + leafW / 2 : door.to - leafW / 2, FLOOR + .03 + leafH / 2, doorZ);
+        group.add(leaf);
+        return leaf;
+      };
+      const left = makeLeaf(-1), right = makeLeaf(1);
+      const closed = { left: left.position.x, right: right.position.x };
+      // 门楣红外感应器 + 指示灯（走廊一侧）
+      const sensor = new THREE.Mesh(new THREE.BoxGeometry(.34, .1, .12), sensorMat);
+      geometries.push(sensor.geometry);
+      sensor.name = 'p3-auto-door-sensor'; sensor.position.set(P3_DOOR_CENTER.x, door.top + .12, doorZ + .22); sensor.raycast = () => {};
+      const led = new THREE.Mesh(new THREE.BoxGeometry(.1, .035, .02), ledMat);
+      geometries.push(led.geometry);
+      led.name = 'p3-auto-door-sensor-led'; led.position.set(0, 0, -.062); led.raycast = () => {};
+      sensor.add(led); group.add(sensor);
+      // 门楣「自动门」标牌（走廊与教室内双面）
+      for (const [name, z, yaw] of [['p3-auto-door-sign', doorZ + .26, 0], ['p3-auto-door-sign-in', doorZ - .24, Math.PI]] as const) {
+        const sign = board(name, (ctx, cw, ch) => drawAutoDoorSign(ctx, cw, ch, 'gym'), 720, 150, 1.8, .38,
+          P3_DOOR_CENTER.x, door.top + .36, z, yaw, { bg: '#1b2127' });
+        sign.userData.text = '自动门 · 感应开启';
+        sign.userData.signboard = true;
+      }
+      const setOpen = (value: number) => {
+        autoDoorOpen = Math.max(0, Math.min(1, value));
+        const eased = autoDoorOpen * autoDoorOpen * (3 - 2 * autoDoorOpen);
+        left.position.x = closed.left - travel * eased;
+        right.position.x = closed.right + travel * eased;
+      };
+      setOpen(0);
+      entranceDoorUpdate = (dt: number, px?: number | null, pz?: number | null) => {
+        const near = typeof px === 'number' && typeof pz === 'number' && Number.isFinite(px) && Number.isFinite(pz)
+          && Math.hypot(px - P3_DOOR_CENTER.x, pz - P3_DOOR_CENTER.z) < TEACHING_AUTO_DOOR_RADIUS;
+        const d = Number.isFinite(dt) ? Math.max(0, Math.min(dt, .12)) : 0;
+        const target = near ? 1 : 0;
+        const speed = near ? 1 / .42 : 1 / .62;
+        setOpen(target > autoDoorOpen ? Math.min(target, autoDoorOpen + d * speed) : Math.max(target, autoDoorOpen - d * speed));
+      };
     }
 
     // 两侧高窗（大部分被墨绿窗帘遮挡，仅留缝隙透光）
@@ -1465,6 +1530,8 @@ export function createTeachingInterior(): TeachingInteriorHandle {
 
   return {
     group,
+    updateEntrance(dt: number, px?: number | null, pz?: number | null) { entranceDoorUpdate(dt, px, pz); },
+    get entranceOpen() { return autoDoorOpen; },
     dispose() {
       textures.forEach(texture => texture.dispose());
       geometries.forEach(geometry => geometry.dispose());

@@ -52,7 +52,7 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
         <button data-walk="view" title="切换视角 V">${icon('eye')}<strong id="wk-view">第一人称</strong></button>
         <button class="wk-cat-guide-button" data-walk="cats" title="猫咪图鉴" aria-label="打开猫咪图鉴">${icon('paw')}<span>猫咪</span></button>
         <button class="wk-games-button" data-walk="quests" title="校园挑战与小游戏" aria-label="打开校园挑战与小游戏">${icon('flag')}<span>游戏</span></button>
-        <button data-walk="photo" title="拍照留念" aria-label="拍照留念">${icon('camera')}</button>
+        <button data-walk="photo" title="拍照留念" aria-label="拍照留念">${icon('camera')}<span class="wk-photo-label">拍照</span></button>
         <button class="wk-weapon-toggle" data-walk="toggle-free-weapon" title="直接拔出两把武器 B" aria-label="拔出武器" aria-pressed="false" aria-keyshortcuts="B">${icon('flag')}<span id="wk-weapon-label">拔出武器</span><kbd>B</kbd></button>
         <button class="wk-punch" data-walk="punch" aria-keyshortcuts="P" title="挥拳攻击附近同学 / 行人 / NPC（P）">挥拳<kbd>P</kbd></button>
         <button data-walk="help" title="操作说明" aria-label="操作说明">${icon('info')}</button>
@@ -82,6 +82,7 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
         <button class="wk-call-button" data-walk="call-shuttle" aria-keyshortcuts="C" aria-pressed="false" title="呼叫摆渡车：最近的一辆会开到你所在站点（C）">
           ${icon('bus')}<span id="wk-call-label">呼叫摆渡车</span><kbd>C</kbd><i class="wk-call-meter" aria-hidden="true"><b></b></i>
         </button>
+        <div class="wk-shuttle-note" hidden aria-live="polite"></div>
         <div class="wk-speed" hidden><span id="wk-gear">驻车</span><strong id="wk-kmh">0</strong><small>km/h</small></div>
       </div>
       <aside class="wk-library wk-glass" id="wk-library" hidden aria-live="polite" aria-label="图书馆导览">
@@ -231,7 +232,6 @@ export function mountWalkUI(root:HTMLElement, world:()=>World|null, travel:(id:s
       <button class="wk-jump" aria-label="跳跃" data-walk="jump">${icon('jump')}</button>
       <button class="wk-jump wk-brake" hidden aria-label="按住刹车" data-free-move="brake">${icon('brake')}</button>
       <section class="wk-activity" hidden>
-        <div class="wk-shuttle-note" hidden aria-live="polite"></div>
         <div class="wk-ball" hidden><div class="wk-ball-head"><strong id="wk-score"></strong><span id="wk-zone"></span><span id="wk-result"></span></div><div class="wk-meter"><i></i></div><div class="wk-ball-meta"><span id="wk-combo"></span><span id="wk-perfect"></span></div></div>
         <div class="wk-cat-actions">
           <button data-walk="use"><span id="wk-action"></span><kbd>E</kbd></button>

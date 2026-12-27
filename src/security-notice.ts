@@ -148,6 +148,27 @@ export function drawSecurityNotice(ctx: CanvasRenderingContext2D, w: number, h: 
   ctx.fillText(notice.footer, w / 2, h - 40);
 }
 
+/**
+ * 体育馆旁「快递站」字牌（960×300 ≈ 2.6m×0.82m）：深绿底 + 白字 + 金色包裹图标。
+ * 由 gym-interior.ts 挂在快递站自动门旁的玻璃前廊外侧，与校园标识牌同一套配色。
+ */
+export function drawCourierStationSign(ctx: CanvasRenderingContext2D, w: number, h: number) {
+  ctx.fillStyle = '#173f36'; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = '#f2c14e'; ctx.fillRect(0, 0, w, 10);
+  ctx.strokeStyle = '#d9b56a'; ctx.lineWidth = 6; ctx.strokeRect(3, 3, w - 6, h - 6);
+  // 包裹图标
+  const ix = 116, iy = h / 2;
+  ctx.strokeStyle = '#f2c14e'; ctx.lineWidth = 8;
+  ctx.strokeRect(ix - 46, iy - 42, 92, 84);
+  ctx.beginPath(); ctx.moveTo(ix - 46, iy - 12); ctx.lineTo(ix + 46, iy - 12); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(ix, iy - 42); ctx.lineTo(ix, iy - 12); ctx.stroke();
+  ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff'; ctx.font = '700 108px "Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif';
+  ctx.fillText('快递站', 210, iy - 16);
+  ctx.fillStyle = '#c8e2d8'; ctx.font = '600 30px "Microsoft YaHei","PingFang SC","Noto Sans SC",sans-serif';
+  ctx.fillText('PARCEL STATION · 寄件 / 取件', 214, iy + 62);
+}
+
 /** 门楣「自动门」标牌（720×150 ≈ 2.3m×0.48m）：深色底 + 白字 + 金色感应波纹。 */
 export function drawAutoDoorSign(ctx: CanvasRenderingContext2D, w: number, h: number, venue: SecurityVenue) {
   const notice = SECURITY_NOTICES[venue];

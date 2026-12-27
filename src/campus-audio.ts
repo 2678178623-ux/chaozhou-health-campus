@@ -130,6 +130,15 @@ export function preloadCampusEffects() {
   }
 }
 
+/** 摆渡车等场景音效共用的音效音量与可见性判断（受右上角音量设置控制）。 */
+export function campusEffectsEnabled() {
+  return typeof window !== 'undefined' && pageVisible && settings.effectsVolume > 0;
+}
+
+export function campusEffectsVolume() {
+  return pageVisible ? settings.effectsVolume : 0;
+}
+
 export function playCampusEffect(effect: CampusEffect) {
   if (typeof window === 'undefined' || !pageVisible || settings.effectsVolume <= 0 || typeof Audio === 'undefined') return;
   const pool = ensurePool(effect);

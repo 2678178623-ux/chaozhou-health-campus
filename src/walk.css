@@ -38,6 +38,7 @@
 .wk-games-button{color:#155846}
 .wk-games-button .icon{color:#13735c;filter:drop-shadow(0 1px 0 #fff)}
 .wk-games-button span{font-size:12px;font-weight:700}
+.wk-photo-label{font-size:12px;font-weight:700}
 .wk-cat-feedback{position:absolute;left:var(--wk-side);top:calc(var(--wk-top) + 108px);display:flex;align-items:center;gap:9px;width:min(220px,calc(100% - 28px));padding:9px 12px;color:#214b3f;pointer-events:none;border-radius:15px}
 .wk-cat-feedback[hidden]{display:none}
 .wk-cat-feedback-paw{display:grid;place-items:center;width:32px;height:32px;flex:none;border-radius:11px;background:#fff0d2;color:#aa7131}
@@ -178,6 +179,7 @@
 .wk-activity button{border:1px solid #ffffff70;gap:13px}
 .wk-cat-actions{display:flex;align-items:center;gap:8px}
 .wk-shuttle-note{max-width:270px;padding:9px 14px;border-radius:14px;background:#0b5c50e8;color:#f3fff9;font-size:12px;line-height:1.6;letter-spacing:.2px;box-shadow:var(--wk-shade);border:1px solid #b6f0df66;text-align:right}
+.wk-vehicle .wk-shuttle-note{max-width:min(260px,calc(100vw - 2 * var(--wk-side)));padding:7px 12px;font-size:11.5px;line-height:1.5;border-radius:12px;backdrop-filter:blur(8px)}
 .wk-shuttle-note[hidden]{display:none}
 .wk-pet-action{background:#f8f3e6!important;color:#315748!important;border-color:#fff9!important;min-height:42px!important;padding:9px 12px!important}
 .wk-pet-action .icon{width:16px;height:16px;color:#a8672c}
@@ -246,6 +248,7 @@
  .experience[data-navigation=walk] .header .environment-switch button span,.wk-place button:first-child span,.wk-shortcuts{display:none}
  .wk-place button,.wk-tools button{font-size:12px;padding:0 7px}
  .wk-cat-guide-button span,.wk-games-button span{display:none}
+ .wk-photo-label{display:none}
  .wk-place button+button:before,.wk-tools button:nth-child(2):before{margin-right:2px}
  .wk-map{width:92px;height:92px}
 }
@@ -758,7 +761,8 @@
 .wk-weapon-toggle[aria-pressed=true] kbd{background:#6a4a18;color:#ffe6b6}
 .wk-free-weapon[hidden],.wk-merge-hud[hidden]{display:none}
 .wk-free-weapon{
-  position:absolute;right:var(--wk-side);bottom:calc(var(--wk-bottom) + 96px);left:auto;z-index:8;
+  /* 桌面 fine 指针：让出右下角的小地图(128px+标签)与活动按钮，折叠到活动区上方 */
+  position:absolute;right:var(--wk-side);bottom:calc(var(--wk-bottom) + 300px);left:auto;z-index:8;
   width:min(330px,calc(100% - 20px));padding:10px 12px 11px;border:1px solid #eebd74a8;border-radius:16px;
   color:#eaf4fb;background:linear-gradient(155deg,#162a3cf2,#0e1b2aed);box-shadow:0 10px 30px #06121bb8;
   backdrop-filter:blur(12px);pointer-events:auto;font-family:"Microsoft YaHei","PingFang SC",sans-serif
@@ -804,7 +808,19 @@
 .wk-merge-hud>footer{margin-top:8px;padding-top:7px;border-top:1px solid #8fb2cf2a}
 .wk-merge-hud>footer p{font-size:10.5px;line-height:1.45;color:#9fb5c8}
 @media(max-width:900px){.wk-weapon-toggle span,.wk-weapon-toggle kbd{display:none}}
-@media(max-width:720px){.wk-free-weapon{bottom:calc(var(--wk-bottom) + 150px);width:min(300px,calc(100% - 18px))}.wk-merge-hud{top:calc(var(--wk-top) + 128px);width:min(300px,calc(100% - 18px))}}
+/* 桌面端合并玩法 HUD 与自由持械同时出现时，活动提示让位，持械卡收回小地图上方 */
+@media(min-width:941px) and (pointer:fine){
+ .experience:has(.wk-merge-hud:not([hidden])) .wk-free-weapon{bottom:calc(var(--wk-bottom) + 150px)}
+ .experience:has(.wk-merge-hud:not([hidden])) .wk-activity{display:none}
+}
+/* 粗指针 / 窄屏：小地图移到左下、跳跃键与活动按钮占右下，自由持械继续上移避让 */
+@media(pointer:coarse),(max-width:940px){.wk-free-weapon{bottom:calc(var(--wk-bottom) + 236px)}}
+@media(max-width:720px){.wk-free-weapon{bottom:calc(var(--wk-bottom) + 236px);width:min(300px,calc(100% - 18px))}.wk-merge-hud{top:calc(var(--wk-top) + 128px);width:min(300px,calc(100% - 18px))}}
+/* 极矮窗口：顶部控件与底部面板空间不足，回落到紧凑间距并让出活动提示 */
+@container walk (max-height:420px){
+ .wk-free-weapon{bottom:calc(var(--wk-bottom) + 96px)}
+ .experience:has(.wk-free-weapon:not([hidden])) .wk-activity{display:none}
+}
 /* 拆除模式的三个容器查询沿用既有布局测试对“最后一组 690px 规则”的约定；人流卡片也在这里收成纯图标式隐藏。 */
 @container walk (max-width:690px){
   .wk-crowd{display:none}
@@ -974,6 +990,7 @@
 }
 @container walk (max-width:1400px){
  .wk-tools .wk-cat-guide-button span,.wk-tools .wk-games-button span{display:none}
+ .wk-tools .wk-photo-label{display:none}
 }
 @container walk (max-width:1280px){
  .experience[data-navigation=walk] .header .environment-switch{top:calc(var(--wk-top) + 53px);max-width:calc(100% - 2*var(--wk-side))}

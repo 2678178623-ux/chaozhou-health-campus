@@ -15,6 +15,11 @@ export const castMascotIds: MascotId[] = selectableMascotIds;
 export const mascotNameOf = (id: MascotId): string =>
   mascotNames[mascotIds.indexOf(id)];
 
+/** 程序化候车角色用的配色与特征，与玩家吉祥物保持一致。 */
+export function mascotAppearanceOf(id: MascotId) {
+  return mascotSpecs[mascotIds.indexOf(id)] ?? mascotSpecs[0];
+}
+
 /** 玩家可选身份：最初的校服学生，加上仍开放的吉祥物伙伴。 */
 export const studentCharacterId = 'student' as const;
 export type PlayerCharacterId = MascotId | typeof studentCharacterId;

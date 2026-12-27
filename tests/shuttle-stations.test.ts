@@ -141,4 +141,61 @@ describe('shuttle stations: signs, waiting bays and queuing passengers', () => {
     expect(station.event().queued).toBe(3);
     fleet.dispose(); stations.dispose();
   });
+
+  it('dresses the waiting queue as the selected player character and swaps in place', () => {
+    const stations = createShuttleStations(ground, false, 'jiaozi');
+    expect(stations.playerCharacter).toBe('jiaozi');
+    const colorsOf = (root: THREE.Object3D | undefined) => {
+      const colors = new Set<string>();
+      root?.traverse(o => {
+        if (o instanceof THREE.Mesh) {
+          const m = o.material as THREE.MeshStandardMaterial;
+          if (m.color) colors.add(`#${m.color.getHexString()}`);
+        }
+      });
+      return colors;
+    };
+    const before = stations.stations[0].npcs();
+    expect(colorsOf(stations.group.getObjectByName(before[0].id)).has('#ddd3c2')).toBe(true);
+    const circlesBefore = trafficAgentCircles().filter(c => c.owner === 'shuttle-station-npc').length;
+
+    stations.setPlayerCharacter('student');
+    expect(stations.playerCharacter).toBe('student');
+    const after = stations.stations[0].npcs();
+    expect(after).toEqual(before);
+    expect(colorsOf(stations.group.getObjectByName(after[0].id)).has('#0b6c58')).toBe(true);
+    expect(trafficAgentCircles().filter(c => c.owner === 'shuttle-station-npc').length).toBe(circlesBefore);
+    stations.dispose();
+  });
+
+  it('animates distinct step-up and step-down poses during boarding and alighting', () => {
+    const fleet = createShuttleFleet(true);
+    const stations = createShuttleStations(ground, false, 'jiaozi');
+    let boardArm = 0, boardLeg = 0, alightLeg = 0;
+    for (let i = 0; i < 2400; i++) {
+      fleet.update(STEP, i * STEP, 0);
+      stations.update(fleet, STEP, i * STEP, 0);
+      for (const station of stations.stations) {
+        for (const n of station.npcs()) {
+          if (!n.visible) continue;
+          const root = stations.group.getObjectByName(n.id);
+          const arm = root?.getObjectByName('left-arm');
+          const leg = root?.getObjectByName('left-thigh');
+          if (n.activity === 'boarding' && arm && leg && Math.abs(arm.rotation.x) > Math.abs(boardArm)) {
+            boardArm = arm.rotation.x;
+            boardLeg = leg.rotation.x;
+          }
+          if (n.activity === 'alighting' && leg && Math.abs(leg.rotation.x) > Math.abs(alightLeg)) {
+            alightLeg = leg.rotation.x;
+          }
+        }
+      }
+      if (boardArm < -.8 && alightLeg > .4) break;
+    }
+    // 上车：抬手扶门 + 抬高膝盖跨上踏板；下车：伸出腿向下踏地。
+    expect(boardArm).toBeLessThan(-.8);
+    expect(boardLeg).toBeLessThan(-.5);
+    expect(alightLeg).toBeGreaterThan(.4);
+    fleet.dispose(); stations.dispose();
+  });
 });
