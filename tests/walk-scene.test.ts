@@ -293,4 +293,43 @@ describe('walk arrivals and direct interaction',()=>{
       }
     });
   }
+it('skips a blocker the pivot stands inside instead of collapsing the camera onto the player',()=>{
+    const pose0=arrival('stadium',()=>true);
+    const [px,,pz]=pose0.position;
+    const around=[new T.Box3(new T.Vector3(px-6,0,pz-6),new T.Vector3(px+6,20,pz+6))];
+    const s=createWalkScene([],around,pavingHeight,false);
+    s.start();
+    const camera=new T.PerspectiveCamera(58,16/9,.13,5500);
+    const v=new FreeView(arrival('stadium',()=>true),'walk',pavingHeight);
+    const frame=s.step(v.pose,camera,.016,1,0)!;
+    const dist=new T.Vector3(...frame.position).distanceTo(new T.Vector3(px,3.94,pz));
+    expect(dist).toBeGreaterThan(4);
+    s.dispose();
+  });
+  it('hides the scooter cowl when a wall squeezes the chase camera into the rider view',()=>{
+    // 遮挡盒在后，骑行第三人称镜头被压到 2.65 m 以内时实际视角会切成第一人称（eye = pose.position），
+    // 这段同样要把整流罩 / 后视镜收起来，否则又会回到「第一人称里车头糊屏」。
+    const blocks:T.Box3[]=[];
+    const s=createWalkScene([],blocks,pavingHeight,false);
+    s.start();
+    const camera=new T.PerspectiveCamera(58,16/9,.13,5500);
+    const v=new FreeView(arrival('stadium',()=>true),'walk',pavingHeight);
+    const tick=()=>s.step(v.pose,camera,.016,1,1,v.ride);
+    v.toggleRide();
+    const first=tick()!;
+    const px=v.pose.position[0], pz=v.pose.position[2];
+    const dx=first.position[0]-px, dz=first.position[2]-pz, len=Math.hypot(dx,dz);
+    expect(len).toBeGreaterThan(4);
+    const bx=px+(dx/len)*4.5, bz=pz+(dz/len)*4.5;
+    blocks.push(new T.Box3(new T.Vector3(bx-2,0,bz-2),new T.Vector3(bx+2,14,bz+2)));
+    const squeezed=tick()!;
+    expect(Math.hypot(squeezed.position[0]-px,squeezed.position[2]-pz)).toBeLessThan(1);
+    const cowl=s.group.getObjectByName('scooter-cowl')!;
+    expect(cowl.visible).toBe(false);
+    expect(s.group.getObjectByName('student-player')!.getObjectByName('ride-helmet')).toBeDefined();
+    blocks.length=0;
+    for(let i=0;i<30;i++)tick();
+    expect(cowl.visible).toBe(true);
+    s.dispose();
+  });
 });

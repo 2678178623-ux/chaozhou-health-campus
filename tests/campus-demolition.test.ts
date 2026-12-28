@@ -264,6 +264,35 @@ describe('campus demolition mode', () => {
     game.dispose();
   });
 
+  it('clears the ruins and rebuilds a collapsed building a while after it falls', () => {
+    const building = targetAt(12);
+    const indoor = new THREE.Group();
+    const game = createCampusDemolition([{ id: 'teaching', name: '教学楼', group: building, collapseGroups: [indoor] }], false);
+    game.start();
+    for (let hit = 0; hit < rocketHitsToCollapse; hit++) landShot(game);
+    expect(game.state).toMatchObject({ buildingsDestroyed: 1, destroyedBuildingIds: ['teaching'] });
+    expect(game.group.getObjectByName('campus-demolition-rubble')).toBeDefined();
+    expect(game.group.getObjectByName('campus-demolition-fracture')).toBeDefined();
+    // 坍塌后短时间内废墟仍在（刚体碎块还没落稳）。
+    for (let step = 0; step < 5; step++) game.update(.2);
+    expect(game.group.getObjectByName('campus-demolition-rubble')).toBeDefined();
+    expect(building.visible).toBe(false);
+    // 超过自动重建时限：废墟、碎块移出场景，楼体与室内恢复，可以再次被摧毁。
+    for (let step = 0; step < 75; step++) game.update(.2);
+    expect(game.group.getObjectByName('campus-demolition-rubble')).toBeUndefined();
+    expect(game.group.getObjectByName('campus-demolition-fracture')).toBeUndefined();
+    expect(building.visible).toBe(true);
+    expect(indoor.visible).toBe(true);
+    expect(game.state).toMatchObject({ buildingsDamaged: 0, buildingsDestroyed: 0 });
+    expect(game.group.children.every(child => child instanceof THREE.Object3D)).toBe(true);
+    for (let hit = 0; hit < rocketHitsToCollapse; hit++) landShot(game);
+    expect(game.state).toMatchObject({ buildingsDestroyed: 1, destroyedBuildingIds: ['teaching'] });
+    game.cancel();
+    expect(building.visible).toBe(true);
+    expect(game.group.children).toHaveLength(0);
+    game.dispose();
+  });
+
   it('lets fractured building chunks move under rigid-body physics', () => {
     const building = targetAt(12);
     const game = createCampusDemolition([{ id: 'teaching', name: '教学楼', group: building }], false);
