@@ -46,24 +46,27 @@ export interface QualityProfile {
 type TierNumbers = Omit<QualityProfile, 'tier'>;
 
 const PROFILES: Record<QualityTier, TierNumbers> = {
-  // 低端手机 / 老平板：无 MSAA、无对数深度、DPR 1、1024 阴影、6 帧刷一次影子
+  // 低端手机 / 老平板 / 核显：无 MSAA、无对数深度、DPR 1、1024 阴影、6 帧刷一次影子。
+  // 第七批把 maxPixels 压到 90 万 + 最低分辨率 0.45，在 1700×966 的桌面窗口里只有 ~0.5 倍像素比
+  // → 整屏发糊。现在把像素预算/清晰度下限提回来（1080p 窗口约 1:1），掉帧优先靠阴影与其它开销省，
+  // 不再拿清晰度开刀。
   low: {
-    antialias: false, logarithmicDepthBuffer: false, maxPixelRatio: 1, maxPixels: 900_000, minPixelRatio: .5,
+    antialias: false, logarithmicDepthBuffer: false, maxPixelRatio: 1, maxPixels: 1_600_000, minPixelRatio: .85,
     shadowMapSize: 1024, shadowType: 'pcf', shadowIntervalFrames: 6, sunShadowDelta: .1,
-    minQualityScale: .45, slowFrameMs: 30, fastFrameMs: 20, spikeMs: 80, allowHiResShadow: false,
+    minQualityScale: .8, slowFrameMs: 34, fastFrameMs: 24, spikeMs: 120, allowHiResShadow: false,
   },
-  // 主流手机 / 没有独显的办公本：DPR 1.2、160 万像素、1024 阴影（2048 阴影贴图全场景重绘一次
+  // 主流手机 / 没有独显的办公本：DPR 1.25、220 万像素、1024 阴影（2048 阴影贴图全场景重绘一次
   // 就要画 1500+ 个投影网格，弱显卡/核显很容易顶到 100ms 以上，这里直接砍回 1024）
   medium: {
-    antialias: true, logarithmicDepthBuffer: true, maxPixelRatio: 1.2, maxPixels: 1_600_000, minPixelRatio: .55,
+    antialias: true, logarithmicDepthBuffer: true, maxPixelRatio: 1.25, maxPixels: 2_200_000, minPixelRatio: .85,
     shadowMapSize: 1024, shadowType: 'pcf', shadowIntervalFrames: 5, sunShadowDelta: .06,
-    minQualityScale: .5, slowFrameMs: 32, fastFrameMs: 20, spikeMs: 100, allowHiResShadow: false,
+    minQualityScale: .8, slowFrameMs: 36, fastFrameMs: 24, spikeMs: 130, allowHiResShadow: false,
   },
-  // 独显台式 / 游戏本：DPR 1.5 但总像素封顶 260 万；阴影 2048 每 4 帧刷一次、不再升 4096
+  // 独显台式 / 游戏本：DPR 1.5 且总像素封顶 320 万；阴影 2048 每 4 帧刷一次、不再升 4096
   high: {
-    antialias: true, logarithmicDepthBuffer: true, maxPixelRatio: 1.5, maxPixels: 2_600_000, minPixelRatio: .55,
+    antialias: true, logarithmicDepthBuffer: true, maxPixelRatio: 1.5, maxPixels: 3_200_000, minPixelRatio: .9,
     shadowMapSize: 2048, shadowType: 'pcfSoft', shadowIntervalFrames: 4, sunShadowDelta: .05,
-    minQualityScale: .5, slowFrameMs: 38, fastFrameMs: 22, spikeMs: 130, allowHiResShadow: false,
+    minQualityScale: .82, slowFrameMs: 40, fastFrameMs: 25, spikeMs: 140, allowHiResShadow: false,
   },
 };
 

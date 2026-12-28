@@ -153,6 +153,8 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   let qualityCheckedAt = 0;
   let fastChecks = 0;
   let slowStrikes = 0;
+  /** 首帧开始后的自适应预热窗口（ms 时间戳）：这之前的长帧不计入降档判断。 */
+  let adaptiveWarmUntil = 0;
   const applyPixelRatio = () => {
     // 像素预算封顶：2560×1600 这类高分屏上 DPR 1.5 会把画布顶到约 410 万物理像素（再叠 4×MSAA），
     // 现在按档位把物理像素总数压进 maxPixels（手机 120 万 / 普通电脑 220 万 / 独显 360 万）。
@@ -221,19 +223,21 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     sunlight.shadow.map = null;
     shadowStale = true;
   };
-  /** 统一降档出口：长帧 / 持续慢帧都走这里——先撤 4096 阴影并永久锁掉回升，再降像素比，
-   *  像素比到底后继续砍阴影贴图边长，保证慢机器最终能降到跑得动的档位。 */
+  /** 统一降档出口：长帧 / 持续慢帧都走这里。
+   *  先撤高分辨率阴影并永久锁掉回升 → 砍阴影贴图边长（1024→512，只影响影子锐度）→
+   *  最后才小幅下调像素比（每次 -0.06，且不会低于清晰度下限），优先保证画面不糊。
+   *  反过来把阴影贴图先砍半，也让核显机器不必靠「整屏降分辨率」来换帧率。 */
   const downgradeQuality = () => {
     if (shadowHiRes) { shadowHiRes = false; applyShadowQuality(); }
     shadowHiResAllowed = false;
     fastChecks = 0;
     slowStrikes = 0;
-    if (qualityScale > quality.minQualityScale) {
-      qualityScale = Math.max(quality.minQualityScale, Math.round((qualityScale - .15) * 100) / 100);
-      applyPixelRatio();
-    } else if (shadowScale > .5) {
+    if (shadowScale > .5) {
       shadowScale = .5;
       applyShadowQuality();
+    } else if (qualityScale > quality.minQualityScale) {
+      qualityScale = Math.max(quality.minQualityScale, Math.round((qualityScale - .06) * 100) / 100);
+      applyPixelRatio();
     }
   };
   /** WebGL 上下文刚恢复：直接压到最低渲染预算，避免同一台机器反复丢上下文（白屏 → 退航拍）。 */
@@ -242,6 +246,7 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     shadowHiResAllowed = false;
     fastChecks = 0;
     slowStrikes = 0;
+    adaptiveWarmUntil = performance.now() + 3000;
     qualityScale = quality.minQualityScale;
     if (shadowScale > .5) { shadowScale = .5; applyShadowQuality(); }
     applyPixelRatio();
@@ -460,6 +465,10 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   });
   const traffic = createRoadTraffic(groundHeight, reducedMotion, mobile);
   scene.add(traffic.group);
+  // 车流（154 个网格、约 82 万三角面）不参与阴影投影：阴影贴图每次重绘都要多画 100+ 个投影网格，
+  // 而在俯瞰 / 远景下汽车投在地面的小影子几乎看不见。关掉后每张阴影贴图省下约 1/5 的投影绘制，
+  // 主画面里车辆照常显示，外观不受影响。
+  traffic.group.traverse(object => { if ((object as THREE.Mesh).isMesh) object.castShadow = false; });
   // 节日圣诞树（图书馆前广场、牌楼校门、校名石）：独立自包含模块，不介入步行状态机。
   const christmasTrees = CHRISTMAS_TREE_SPOTS.map((spot) => {
     const tree = createChristmasTree({
@@ -1068,25 +1077,33 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     const delta = THREE.MathUtils.clamp(rawIntervalMs / 1000, 0, .1);
     lastFrame = now;
     if (document.hidden || suspended) return;
+    if (!adaptiveWarmUntil) adaptiveWarmUntil = now + 3000;
     // 帧耗时指数平滑 + 长帧即刻降档：浏览器判「页面无响应」前先自己把画质降下来。
+    // 进入场景后的头 3 秒（着色器首帧编译 / 贴图上传）与视角过渡（transition / hourTween）里的长帧
+    // 不代表稳态性能；之前这些帧会把自适应参数一路打到最低，导致整屏发糊且再也回不来。
+    const warm = now < adaptiveWarmUntil || !!transition || !!hourTween;
     if (Number.isFinite(rawIntervalMs) && rawIntervalMs > 0) {
       const interval = Math.min(250, rawIntervalMs);
-      if (interval < 120) frameAvgMs = frameAvgMs * 0.9 + interval * 0.1;
+      if (!warm && interval < 120) frameAvgMs = frameAvgMs * 0.9 + interval * 0.1;
       // 单帧超过 spikeMs 记一次「卡顿」；连着三次、或一帧超过 3 倍阈值（肉眼可见的定格），立刻降档不等 1.5 秒采样。
-      if (rawIntervalMs >= quality.spikeMs) slowStrikes++;
-      if (rawIntervalMs >= quality.spikeMs * 3 || slowStrikes >= 3) downgradeQuality();
+      if (!warm && rawIntervalMs >= quality.spikeMs) slowStrikes++;
+      if (!warm && (rawIntervalMs >= quality.spikeMs * 3 || slowStrikes >= 3)) downgradeQuality();
       if (now - qualityCheckedAt > 1500) {
         qualityCheckedAt = now;
-        if (frameAvgMs > quality.slowFrameMs) {
+        if (warm) { fastChecks = 0; }
+        else if (frameAvgMs > quality.slowFrameMs) {
           downgradeQuality();
         } else if (frameAvgMs < quality.fastFrameMs) {
           fastChecks++;
           if (fastChecks >= 3) {
             fastChecks = 0;
-            // 回升幅度（+0.08）小于下降幅度（-0.15），且阴影 4096 只有在从没掉过帧的高档桌面上才允许升一次。
+            // 回升：先把之前砍掉的阴影贴图边长还给阴影，再把像素比慢慢抬回 1（每次 +0.06）。
             if (qualityScale < 1) {
-              qualityScale = Math.min(1, Math.round((qualityScale + 0.08) * 100) / 100);
+              qualityScale = Math.min(1, Math.round((qualityScale + .06) * 100) / 100);
               applyPixelRatio();
+            } else if (shadowScale < 1) {
+              shadowScale = 1;
+              applyShadowQuality();
             } else if (shadowHiResAllowed && !shadowHiRes) {
               shadowHiRes = true;
               applyShadowQuality();
