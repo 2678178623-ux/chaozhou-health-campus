@@ -53,6 +53,8 @@ type TargetRecord = {
   ruinAge: number;
   /** 本楼坍塌产生的废墟组（campus-demolition-rubble），重建时整组移出。 */
   rubble: THREE.Group | null;
+  /** 本楼世界空间包围球（惰性计算、失效时清空）：开火时先用它粗筛，只对最近的候选楼栋做网格级射线检测。 */
+  bounds: THREE.Sphere | null;
 };
 type Shot = {
   mesh: THREE.Object3D;
@@ -240,8 +242,9 @@ export function createCampusDemolition(
     return { target, originalVisible: target.group.visible,
       originalCollapseVisibility: target.collapseGroups?.map(item => item.visible) ?? [], damage: 0, stage: 0, hits: 0, materials,
       rimMaterial: new THREE.MeshStandardMaterial({ color: base.clone().multiplyScalar(.92), roughness: .96, side: THREE.DoubleSide, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
-      markGroups: [], impactPoints: [], plumeTimer: 0, tintEntries: [], tintClones: new Map(), ruinAge: 0, rubble: null };
+      markGroups: [], impactPoints: [], plumeTimer: 0, tintEntries: [], tintClones: new Map(), ruinAge: 0, rubble: null, bounds: null };
   });
+  const recordByGroup = new Map(records.map(record => [record.target.group, record] as const));
   const physics = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
   physics.allowSleep = true;
   const solver = new CANNON.GSSolver();
@@ -306,6 +309,54 @@ export function createCampusDemolition(
       if (record.damage < structureDurability && record.target.group.visible) hittable.push(record.target.group);
     }
     hittableDirty = false;
+  }
+  /** 开火时的建筑命中：先用每栋楼的包围球粗筛，按「射线进入包围球的距离」排序，
+   *  只对最近的候选楼栋做网格级射线检测（直到下一栋的入口距离已经超过已命中的距离）。
+   *  原先每发加特林（每秒约 9 发）都要对全部 30 多栋楼的 InstancedMesh 做三角形求交，
+   *  连射时单帧就会飙到几十毫秒，主线程被拖到「页面没有响应」。 */
+  const pickCandidates: { record: TargetRecord; distance: number }[] = [];
+  const pickOffset = new THREE.Vector3();
+  function buildingBounds(record: TargetRecord) {
+    if (!record.bounds) {
+      const sphere = new THREE.Sphere();
+      record.target.group.updateWorldMatrix(true, true);
+      const box = new THREE.Box3().setFromObject(record.target.group);
+      if (box.isEmpty()) { record.target.group.getWorldPosition(sphere.center); sphere.radius = 0; }
+      else box.getBoundingSphere(sphere);
+      record.bounds = sphere;
+    }
+    return record.bounds;
+  }
+  function pickBuildingCollision(origin: THREE.Vector3, forward: THREE.Vector3, far: number) {
+    refreshHittable();
+    pickCandidates.length = 0;
+    for (const group of hittable) {
+      const record = recordByGroup.get(group);
+      if (!record) continue;
+      const sphere = buildingBounds(record);
+      pickOffset.copy(origin).sub(sphere.center);
+      const along = pickOffset.dot(forward);
+      const c = pickOffset.lengthSq() - sphere.radius * sphere.radius;
+      const disc = along * along - c;
+      if (disc < 0) continue;
+      const root = Math.sqrt(disc);
+      const entry = along + root < 0 ? 0 : along - root;   // 起点在球内时从 0 算起
+      if (entry > far) continue;
+      pickCandidates.push({ record, distance: entry });
+    }
+    if (!pickCandidates.length) return undefined;
+    pickCandidates.sort((a, b) => a.distance - b.distance);
+    let best: THREE.Intersection | undefined;
+    let limit = far;
+    for (const candidate of pickCandidates) {
+      if (candidate.distance > limit) break;   // 后面的楼比已命中的还远，不可能更近
+      raycaster.set(origin, forward);
+      raycaster.near = 0;
+      raycaster.far = limit;
+      const hit = raycaster.intersectObject(candidate.record.target.group, true)[0];
+      if (hit) { best = hit; limit = hit.distance; }
+    }
+    return best;
   }
   let active = false;
   let freeCarry = false;
@@ -572,11 +623,7 @@ export function createCampusDemolition(
     weaponKick = 1;
     if (shotWeapon === 'gatling') weaponSpinTime = .24;
     const forward = direction.clone().normalize();
-    raycaster.set(origin, forward);
-    raycaster.near = 0;
-    raycaster.far = 220;
-    refreshHittable();
-    const collision = raycaster.intersectObjects(hittable, true)[0];
+    const collision = pickBuildingCollision(origin, forward, 220);
     const buildingTarget = collision ? resolveTarget(collision.object) : undefined;
     const buildingDistance = collision?.distance ?? 220;
     const groundHit = findGroundIntersection(origin, forward, Math.min(220, buildingDistance));
@@ -639,7 +686,8 @@ export function createCampusDemolition(
     if (previousDifference <= 0) return { distance: 0, point: origin.clone() };
     // 粗采样步长由 112 收敛到 40，跨越区间仍由二分精确定位；
     // 地面高度是每发子弹最贵的同步调用（含地形射线），减少重复采样可直接降低开火时的主线程尖刺。
-    const steps = 40;
+    // 近距命中（楼前几米 / 脚下）时再按射程缩短采样数：320 单位才用满 40 步，5 单位只要 4 步。
+    const steps = Math.max(4, Math.min(40, Math.ceil(far / 8)));
     for (let step = 1; step <= steps; step++) {
       const distance = far * step / steps;
       const difference = heightDifference(distance);
@@ -736,11 +784,20 @@ export function createCampusDemolition(
         const source = object.material;
         if (Array.isArray(source) || !(source instanceof THREE.MeshStandardMaterial)) return;
         if (source.transparent) return;
+        // 随昼夜变化的自发光材质（全校园共享的窗户玻璃 glass、泳池 pool：campus.setEnvironment 每帧按
+        // lampStrength 改写 emissiveIntensity）不能按楼栋克隆：克隆体拿不到后续的昼夜更新，也丢失
+        // 了 surfaces 赋予的自定义 program cache key —— 被打坏的楼会整面墙套上「窗户」着色器，
+        // 夜里灯全亮 / 白天发灰。这类材质保持共享原样，只熏黑不透明的墙体外壳。
+        // 注意：MeshStandardMaterial 的 emissiveIntensity 默认就是 1，只有 emissive 颜色非黑才说明它真在自发光。
+        if (source.emissive.getHex() !== 0) return;
         let clone = record.tintClones.get(source);
         if (!clone) {
           clone = source.clone();
-          // 保留建筑表面原有的颗粒 / 积雪着色钩子，受损楼栋只变暗、不丢材质细节。
+          // 保留建筑表面原有的颗粒 / 积雪着色钩子，受损楼栋只变暗、不丢材质细节；
+          // 同时沿用源材质的着色器缓存键（surface 的 window/stone/turf… 变体），直接复用已预热的
+          // program，既不重新编译也不和别的表面串用同一个着色器程序。
           clone.onBeforeCompile = source.onBeforeCompile;
+          clone.customProgramCacheKey = () => source.customProgramCacheKey();
           clone.userData.campusBaseColor = source.color.clone();
           record.tintClones.set(source, clone);
         }

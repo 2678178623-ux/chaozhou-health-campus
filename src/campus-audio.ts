@@ -15,7 +15,8 @@ const soundPaths: Record<CampusEffect, string> = {
   defeat: mediaUrl('/media/campus-defeat.wav'),
   equip: mediaUrl('/media/campus-equip.wav'),
 };
-const defaultSettings: AudioSettings = { musicVolume: .42, effectsVolume: .72, musicMuted: false };
+// 默认音量：背景音乐 30%，游戏内音效 85%（原 42% / 72% —— 玩家反馈背景音乐偏吵、圣诞与摆渡车等音效偏轻）。
+const defaultSettings: AudioSettings = { musicVolume: .30, effectsVolume: .85, musicMuted: false };
 let settings = readSettings();
 let campusMusic: HTMLAudioElement | undefined;
 const soundPools = new Map<CampusEffect, HTMLAudioElement[]>();

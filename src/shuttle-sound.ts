@@ -120,7 +120,7 @@ export function playShuttleHorn(distance = 0): boolean {
   lastHornAt = now;
   const t = context.currentTime + .02;
   const output = context.createGain();
-  output.gain.value = .62 * attenuation * campusEffectsVolume();
+  output.gain.value = .95 * attenuation * campusEffectsVolume();
   output.connect(context.destination);
   hornBlip(context, output, t, .19, 311.13, 392, .34);
   hornBlip(context, output, t + .27, .25, 311.13, 392, .38);
@@ -139,7 +139,7 @@ export function playShuttleArrivalBell(distance = 0): boolean {
   lastBellAt = now;
   const t = context.currentTime + .02;
   const output = context.createGain();
-  output.gain.value = .5 * attenuation * campusEffectsVolume();
+  output.gain.value = .85 * attenuation * campusEffectsVolume();
   output.connect(context.destination);
   bellTone(context, output, t, 1318.51, .62, .25);        // 叮（E6）
   bellTone(context, output, t + .26, 987.77, .85, .24);   // 咚（B5）

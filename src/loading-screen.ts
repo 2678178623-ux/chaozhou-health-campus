@@ -32,8 +32,9 @@ export function mountLoadingSlogans(
   interval = 2000,
   transition = 420,
 ): LoadingSloganController {
-  const reducedMotion = typeof matchMedia === 'function'
-    && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // 注意：不再因为系统「关闭了动画效果」（prefers-reduced-motion: reduce，Windows 的
+  // 「动画效果」关掉就会命中）而停在第一句不动。那种设置下 CSS 会把淡出淡入直接改成瞬时切换，
+  // 标语照样轮播；「流动光泽」与进度条扫光见 style.css 的 reduced-motion 覆盖。
   let cursor = 1;
   let rotateTimer: ReturnType<typeof setTimeout> | undefined;
   let swapTimer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +68,6 @@ export function mountLoadingSlogans(
       cursor = 1;
       element.classList.remove('is-switching', 'is-finale');
       element.textContent = LOADING_SLOGANS[0];
-      if (reducedMotion) return;
       rotateTimer = setTimeout(advance, interval);
     },
     finish() {

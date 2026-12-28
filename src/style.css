@@ -623,9 +623,12 @@ dialog{color:#263e32;--green:#2c644e;--line:rgba(69,90,65,.11)}
 }
 @keyframes loading-slogan-flow{from{background-position:200% 0}to{background-position:-20% 0}}
 @keyframes loading-sheen{from{transform:translateX(-110%)}to{transform:translateX(110%)}}
+/* 系统关闭了「动画效果」（Windows 的「动画效果」关掉就会命中 prefers-reduced-motion: reduce）时，
+   顶部通配规则会把全站动画都停掉——包括加载幕布唯一的两处加载反馈：标语上流动的绿色光泽、
+   进度条上流动的扫光。这两处必须保留：否则幕布看上去是静止的，标语也只剩第一句不轮播。 */
 @media(prefers-reduced-motion:reduce){
   .loading-symbol{animation:none}
-  .loading .loading-slogan{animation:none;transition:none}
-  .loading .loading-slogan.is-switching{opacity:1;transform:none;filter:none}
-  .loading-progress-fill::after{animation:none;display:none}
+  .loading .loading-slogan{animation:loading-slogan-flow 4.2s linear infinite!important;transition:opacity .42s ease,transform .42s ease,filter .42s ease!important}
+  .loading .loading-slogan.is-finale{animation:none!important}
+  .loading-progress-fill::after{display:block;animation:loading-sheen 1.5s linear infinite!important}
 }

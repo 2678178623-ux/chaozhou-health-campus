@@ -20,7 +20,7 @@ const PHRASE_BEATS = 15;
 const PHRASE_SECONDS = PHRASE_BEATS * BEAT;
 const LOOKAHEAD = .55;
 const TICK_MS = 70;
-const MASTER_GAIN = .72;
+const MASTER_GAIN = .95;
 const E5 = 659.25, G5 = 783.99, C5 = 523.25, D5 = 587.33;
 
 /** 铃儿响叮当：每项为 [频率, 拍数, 起始拍]。 */

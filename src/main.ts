@@ -462,6 +462,9 @@ document.addEventListener('click', event => {
   }
 });
 $<HTMLInputElement>('#building-search').addEventListener('input', event => { query = (event.target as HTMLInputElement).value; updateDirectory(); });
+// 拖动时间条：每一次 input 直接落下（测试与指针频率都要求同步生效）；真正贵的是整张阴影贴图的
+// 重画——已经交给 world 侧按 120ms 节流 + 太阳台阶量化（见 world.frame / applyLighting），
+// 拖动时每帧只更新一次灯光配色，不再逐帧重画阴影。
 $<HTMLInputElement>('#campus-time').addEventListener('input', event => {
   setEnvironment({ ...environment, hour: (event.target as HTMLInputElement).valueAsNumber });
 });
@@ -613,6 +616,7 @@ async function initializeWorld(generation: number) {
     return;
   }
   try {
+    let contextRecoverTimer = 0;
     const [{ createWorld }, { preloadMascotAssets }] = await Promise.all([import('./world'), import('./mascot-assets')]);
     if (isStaleBoot(generation)) return;
     // 校园伙伴 GLB 与三维场景并行准备：0 → 90 是真实的下载 / 解析进度。
@@ -652,12 +656,32 @@ async function initializeWorld(generation: number) {
           lastTimeMinute = minute; lastTimeWeather = timeEngine.weather; lastTimeDay = timeEngine.dayIndex;
           applyTimeEngine(notices);
         } else if (notices.length) timeUI?.notices(notices);
-        // 事件与时钟仍按游戏分钟节流，太阳/阴影方向则逐帧连续推进，消除跳格感。
+        // 事件与时钟仍按游戏分钟节流；太阳 / 阴影按 sunShadowDelta 量化台阶整体推进（见 world.applyLighting），
+      // 灯光方向与阴影贴图永远同进同退，不会出现影子追不上太阳的闪烁。
         if (!timeEngine.paused) world?.setSunHour?.(timeEngine.hour);
       },
       contextLost: () => {
-        useFallback('三维视图暂时中断，已为你切换校园航拍；可点击「重试 3D 场景」');
-        toast('三维视图暂时中断，已为你切换校园航拍');
+        // 全屏轮播视角（镜头浏览）里丢上下文：直接收回全屏界面退到航拍，避免全屏黑屏卡在镜头模式里。
+        if (shotIndex !== -1) {
+          if (contextRecoverTimer) { clearTimeout(contextRecoverTimer); contextRecoverTimer = 0; }
+          useFallback('三维视图暂时中断，已为你切换校园航拍；可点击「重试 3D 场景」');
+          toast('三维视图暂时中断，已切换校园航拍');
+          return;
+        }
+        // 游玩中显卡驱动复位 / 显存吃紧时浏览器会先丢掉 WebGL 上下文，随后通常会自动恢复
+        // （three.js 收到 webglcontextrestored 后会重建 GL 状态与贴图）。不再一丢上下文就把玩家
+        // 踢回航拍页：先等恢复，超过 6 秒仍未恢复才退回航拍兜底。
+        if (contextRecoverTimer) clearTimeout(contextRecoverTimer);
+        toast('显卡上下文暂时中断，正在尝试恢复三维视图…');
+        contextRecoverTimer = window.setTimeout(() => {
+          contextRecoverTimer = 0;
+          useFallback('三维视图暂时中断，已为你切换校园航拍；可点击「重试 3D 场景」');
+          toast('三维视图暂时中断，已切换校园航拍');
+        }, 6000);
+      },
+      contextRestored: () => {
+        if (contextRecoverTimer) { clearTimeout(contextRecoverTimer); contextRecoverTimer = 0; }
+        toast('三维视图已恢复');
       },
     }, playerCharacter);
     // 超时 / 上下文丢失已切到航拍时，迟到的场景创建结果必须立即释放，避免双渲染循环与显存占用。

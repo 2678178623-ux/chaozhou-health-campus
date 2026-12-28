@@ -40,6 +40,8 @@ interface WorldCallbacks {
   manualControl: () => void;
   frame: (delta: number) => void;
   contextLost: () => void;
+  /** 浏览器把 WebGL 上下文恢复回来（显卡驱动复位 / 显存回收后自动恢复）。 */
+  contextRestored?: () => void;
   focusPoint: (point: Point3) => void;
   navigationChange: (mode: 'orbit' | FreeMode, orbiting: boolean) => void;
   walking?: (status: WalkStatus) => void;
@@ -181,9 +183,23 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   let hourTween: { from: number; to: number; elapsed: number; duration: number } | null = null;
   /** 上一次重绘阴影时用的太阳小时数：太阳挪动不足 sunShadowDelta 就不重画整张阴影贴图。 */
   let lastShadowHour = -1;
-  function applyLighting(hour: number) {
+  /** 上一次重绘阴影贴图的时刻（ms）：太阳 / 环境变化的重绘按时间节流，拖时间条时不逐帧重画。 */
+  let lastShadowRefreshAt = -1e9;
+  /** 两次「太阳 / 环境变化」触发的阴影重绘之间至少间隔的毫秒数（约 8 次/秒）。 */
+  const SHADOW_REFRESH_MIN_MS = 120;
+  /** 上一次实际应用的「量化太阳小时」（见 applyLighting）。 */
+  let litStep = Number.NaN;
+  function applyLighting(hour: number, force = false) {
     displayHour = hour;
-    const state = { ...environment, hour };
+    // 太阳与阴影必须同进同退：早期版本里方向光逐帧转动、阴影贴图隔几帧（或隔一个 sunShadowDelta）
+    // 才重画，两次重绘之间「光已经转了、影子还是旧的」，明暗交界线来回跳，建筑与人物阴影都一闪一闪。
+    // 现在把太阳 / 环境色量化到 sunShadowDelta 的整数倍，同一个台阶内灯光与阴影完全不动，
+    // 跨过台阶时两者在同一次重绘里一起更新；拖时间条时台阶连续推进，再配合下面的时间节流也不会卡。
+    const step = quality.sunShadowDelta;
+    const stepped = Math.round(hour / step) * step;
+    if (!force && stepped === litStep) return;
+    litStep = stepped;
+    const state = { ...environment, hour: stepped };
     const palette = environmentPalette(seasonTone ? { ...state, seasonTone } : state, mobile);
     nightLight = palette.lampStrength;
     hemi.color.set(palette.sky);
@@ -197,22 +213,21 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     wideFog = { near: palette.fogNear, far: palette.fogFar };
     renderer.setClearColor(palette.fog, 0);
     renderer.toneMappingExposure = palette.exposure;
-    // 原先每次 applyLighting 都置位：1× 时间流速下每秒 2 次游戏分钟滴答，等于每秒整张重画两次阴影。
-    // 现在只有太阳真的挪过阈值（或相机/天气变化，见 updateShadowCamera / setEnvironment）才重绘。
-    if (Math.abs(hour - lastShadowHour) >= quality.sunShadowDelta) shadowStale = true;
+    // 灯光与太阳方向每跨一个量化台阶才变一次：阴影贴图必须跟着重画（两者永远同进同退）。
+    shadowStale = true;
   }
   function setEnvironment(next: EnvironmentState) {
     const weatherChanged = environment.weather !== next.weather;
     environment = { ...next };
     // 天气切换会改雾色 / 光照配色，阴影贴图跟着重画一次（时间滴答不会走到这里的分支）。
-    if (weatherChanged) shadowStale = true;
+    if (weatherChanged) { shadowStale = true; litStep = Number.NaN; }
     // Preset buttons and viewpoint shots jump hours at once; ease the sun and
     // shadows over 0.7s instead of snapping the whole scene in a single frame.
     if (Math.abs(next.hour - displayHour) > 0.6 && !reducedMotion) {
       hourTween = { from: displayHour, to: next.hour, elapsed: 0, duration: .7 };
     } else {
       hourTween = null;
-      applyLighting(next.hour);
+      applyLighting(next.hour, weatherChanged);
     }
     const palette = environmentPalette(environment, mobile);
     campus.setEnvironment(environment);
@@ -574,7 +589,11 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     event.preventDefault(); suspended = true; callbacks.contextLost();
   }, { signal: abort.signal });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
+    // 上下文回来以后先把画质降一档：上下文丢失多半是显存 / GPU 吃紧（连续重帧、特效堆叠），
+    // 恢复后如果还按原档位跑很快会再次丢失。
+    downgradeQuality();
     suspended = false; shadowStale = true; lastFrame = performance.now();
+    callbacks.contextRestored?.();
   }, { signal: abort.signal });
 
   function resize() {
@@ -586,6 +605,7 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
       mobile = mobileQuery.matches;
       portraitOverview = nextPortrait;
       // Recompute fog for the farther portrait overview without losing time/weather.
+      litStep = Number.NaN;
       setEnvironment(environment);
       camera.fov = freeView.mode === 'walk' ? (life.firstPerson?65:58) : freeView.mode === 'fly' ? 55 : mobile ? 43 : 39;
       applyPixelRatio();
@@ -758,7 +778,10 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   ];
   function cullDistantDetails(view: THREE.Vector3) {
     for (const entry of detailCull) {
-      const visible = view.distanceTo(entry.center) <= entry.limit;
+      const distance = view.distanceTo(entry.center);
+      // 回差带：已显示的要退到 1.12 倍以外才隐藏，已隐藏的要走近到 0.92 倍以内才恢复，
+      // 避免相机在阈值附近来回移动时整块室内 / 街景反复显隐（看上去就是建筑一闪一闪）。
+      const visible = entry.object.visible ? distance <= entry.limit * 1.12 : distance <= entry.limit * 0.92;
       if (entry.object.visible !== visible) entry.object.visible = visible;
     }
   }
@@ -798,6 +821,10 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     const consider = (root: THREE.Object3D) => {
       const visit = (object: THREE.Object3D, inShuttle: boolean, inStructure: boolean) => {
         if (DYNAMIC_ACTOR.test(object.name)) return;
+        // 摆渡车整车（含车厢座椅、司机、乘客）是移动中的玩法对象：候选列表只在启动时扫一次、
+        // 记下当时的静态位置，车一开走这些坐标就过期了，座椅和司机会被当成「远处亚像素小装饰」
+        // 整组隐藏（车厢里空无一人）。整棵 campus-shuttle 子树不进候选。
+        if (/campus-shuttle/i.test(object.name)) return;
         const shuttle = inShuttle || /campus-shuttle/i.test(object.name);
         const structure = inStructure || STRUCTURAL_GROUP.test(object.name);
         const mesh = object as THREE.Mesh;
@@ -849,6 +876,8 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     // 1.2–1.5 CSS px 在高 DPI 下仍不足 2 个物理像素，肉眼不可见；
     // 漫游另有 200 单位近景保护，近处物件显隐完全不受影响。
     const limit = walking ? 2.2 : 1.2;
+    // 回差带：已经隐藏的条目要投影明显大于阈值（×1.3）才恢复，临界距离附近不会「隐→显→隐」抖动。
+    const showLimit = limit * 1.3;
     const focal = Math.max(1, pageBounds.height) / (2 * Math.tan(camera.fov * Math.PI / 360));
     const view = camera.position;
     for (const entry of tinyOverviewCandidates) {
@@ -862,11 +891,13 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
         continue;
       }
       const projected = distance > 1 ? entry.radius * focal / distance : Infinity;
-      if (projected < limit) {
+      if (tinyHidden.has(entry.mesh)) {
+        if (projected > showLimit) {
+          if (!entry.mesh.visible) entry.mesh.visible = true;
+          tinyHidden.delete(entry.mesh);
+        }
+      } else if (projected < limit) {
         if (entry.mesh.visible) { entry.mesh.visible = false; tinyHidden.add(entry.mesh); }
-      } else if (tinyHidden.has(entry.mesh)) {
-        if (!entry.mesh.visible) entry.mesh.visible = true;
-        tinyHidden.delete(entry.mesh);
       }
     }
   }
@@ -1028,12 +1059,14 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     cullDistantDetails(camera.position);
     cullTinyOverviewDetails();
     updateShadowCamera();
-    // Static scenes reuse the shadow map for several frames; only when the sun has moved
-    // past sunShadowDelta (or camera / weather changed) is the whole map redrawn.
+    // 动态角色 / 车辆 / 摆渡车的影子每 shadowIntervalFrames 帧跟一次；太阳或环境变化
+    // （shadowStale，见 applyLighting / setEnvironment）的重绘按时间节流到最多约 8 次/秒，
+    // 拖时间条、整点跳时期间不会每帧重画整张阴影贴图；同一时刻灯光与阴影总是一起更新。
     frameStamp++;
-    const sunMoved = Math.abs(displayHour - lastShadowHour) >= quality.sunShadowDelta;
-    if (shadowStale || sunMoved || frameStamp % quality.shadowIntervalFrames === 0) {
+    const shadowTick = frameStamp % quality.shadowIntervalFrames === 0;
+    if ((shadowStale && now - lastShadowRefreshAt >= SHADOW_REFRESH_MIN_MS) || shadowTick) {
       renderer.shadowMap.needsUpdate = true;
+      lastShadowRefreshAt = now;
       shadowStale = false;
       lastShadowHour = displayHour;
     }
@@ -1087,7 +1120,7 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     get quality(){return {tier:quality.tier,pixelRatio:renderer.getPixelRatio(),qualityScale,shadowMapSize:sunlight.shadow.mapSize.x};},
     pose, setPose, overview, setEnvironment, setSunHour, setFreeMode,
     /** 季节切换时轻微改变天空 / 地面 / 雾与日照强度，不改动昼夜曲线。 */
-    setSeasonTone(tone?:SeasonTone){ seasonTone=tone; setEnvironment(environment); },
+    setSeasonTone(tone?:SeasonTone){ seasonTone=tone; litStep=Number.NaN; setEnvironment(environment); },
     walkTo,
     setPlayerCharacter(character:PlayerCharacterId){return life.setPlayerCharacter(character);},
     enterGym, leaveGym,

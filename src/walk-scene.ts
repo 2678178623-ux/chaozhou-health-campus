@@ -350,6 +350,9 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     active.group.visible = true;
     if (resetMotion) active.reset?.();
   }
+  // 三辆载具在搭建阶段一次建好（隐藏，随 life.group 一起预热着色器），切换载具时只切换显隐：
+  // 原先第一次切到自行车 / 小汽车才现建整套几何、材质并首次编译着色器，第一次切换必然卡一下。
+  (['scooter', 'bicycle', 'car'] as VehicleKind[]).forEach(kind => vehicleFor(kind));
   let riding=false, reveal=0, bank=0, rideKind:VehicleKind|null=null, selectedKind:VehicleKind=defaultVehicle;
   let rideCamHeight=vehicleSpecs.scooter.cameraHeight, rideCamDistance=vehicleSpecs.scooter.cameraDistance;
   const shadow=contactShadow();
