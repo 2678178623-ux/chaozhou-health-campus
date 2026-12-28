@@ -609,19 +609,20 @@ dialog{color:#263e32;--green:#2c644e;--line:rgba(69,90,65,.11)}
 .loading-intro{color:#99a28e;letter-spacing:2px;font-size:10px}
 .loading:not(.done){pointer-events:auto;cursor:progress}
 .loading-progress{position:relative;width:min(230px,62vw);height:3px;margin-top:8px;overflow:hidden;border-radius:999px;background:#dfe5d8}
-.loading-progress-fill{position:relative;display:block;width:0;height:100%;overflow:hidden;border-radius:inherit;background:#718d65;transition:width .45s cubic-bezier(.22,.61,.36,1)}
+.loading-progress-fill{position:relative;display:block;width:0;height:100%;overflow:hidden;border-radius:inherit;background:#718d65}
 .loading-progress-fill::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent 0%,#ffffffb8 50%,transparent 100%);transform:translateX(-110%);animation:loading-sheen 1.5s linear infinite}
 .loading-progress-meta{display:flex;align-items:center;justify-content:space-between;gap:16px;width:min(230px,62vw);margin-top:-8px}
 .loading-progress-meta small{color:#a0a895;font-size:9px;letter-spacing:.6px}
 .loading-progress-meta span{color:#64785d;font:10px Arial,sans-serif;font-variant-numeric:tabular-nums;letter-spacing:.3px}
 .loading .loading-slogan{display:inline-block;min-height:1.7em;margin-top:2px;font-size:12px;line-height:1.7;letter-spacing:2.5px;color:#7d9274;transition:opacity .42s ease,transform .42s ease,filter .42s ease}
-.loading .loading-slogan.is-switching{opacity:0;transform:translateY(7px);filter:blur(2px)}
+.loading .loading-slogan.is-switching{animation:loading-slogan-swap .52s cubic-bezier(.22,.61,.36,1) both}
 .loading .loading-slogan.is-finale{font-size:13px;letter-spacing:3px;color:#3f6a50}
 @supports ((-webkit-background-clip:text) or (background-clip:text)){
   .loading .loading-slogan{background:linear-gradient(100deg,#879c80 0%,#879c80 30%,#2f5f43 50%,#879c80 70%,#879c80 100%);background-size:220% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;animation:loading-slogan-flow 4.2s linear infinite}
   .loading .loading-slogan.is-finale{background:none;-webkit-text-fill-color:currentColor;animation:none}
 }
 @keyframes loading-slogan-flow{from{background-position:200% 0}to{background-position:-20% 0}}
+@keyframes loading-slogan-swap{0%{opacity:.55;transform:translateY(5px);filter:blur(1px)}100%{opacity:1;transform:none;filter:none}}
 @keyframes loading-sheen{from{transform:translateX(-110%)}to{transform:translateX(110%)}}
 /* 系统关闭了「动画效果」（Windows 的「动画效果」关掉就会命中 prefers-reduced-motion: reduce）时，
    顶部通配规则会把全站动画都停掉——包括加载幕布唯一的两处加载反馈：标语上流动的绿色光泽、

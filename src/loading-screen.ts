@@ -47,18 +47,28 @@ export function mountLoadingSlogans(
     swapTimer = undefined;
   };
 
+  /**
+   * 直接换上新一句并重放一次「淡入上浮」的 CSS 动画（不靠 JS 定时器先把旧句淡出、再换字）。
+   * 旧做法先给元素加 is-switching（opacity:0）再等 420ms 定时器换字：主线程一卡（搭建场景 /
+   * 预热着色器常有数秒长任务），定时器回不来，标语就整段停在透明状态——看起来像「标语一直
+   * 不显示，直到加载最后才出现」。现在文字立即替换，invisible 只是 CSS 关键帧的起点，动画在
+   * 合成线程上跑完就一定是可见的；就算 JS 被卡住，标语也一直看得见。
+   */
   const advance = () => {
     if (!running) return;
     const text = LOADING_SLOGANS[cursor % LOADING_SLOGANS.length];
     cursor += 1;
+    element.textContent = text;
+    element.classList.remove('is-switching');
+    // 强制一次样式刷新，让同名动画能从头重放。
+    void element.offsetWidth;
     element.classList.add('is-switching');
     swapTimer = setTimeout(() => {
       swapTimer = undefined;
       if (!running) return;
-      element.textContent = text;
       element.classList.remove('is-switching');
-      rotateTimer = setTimeout(advance, interval);
     }, transition);
+    rotateTimer = setTimeout(advance, interval);
   };
 
   return {

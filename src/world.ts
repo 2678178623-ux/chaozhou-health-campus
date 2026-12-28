@@ -277,6 +277,9 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   let litStep = Number.NaN;
   /** 上一次真正提交给显卡的量化小时（灯光与阴影永远在同一次提交里一起更新）。 */
   let appliedStep = Number.NaN;
+  /** 上一次太阳台阶变化的时刻：连续快速变化（拖时间条）时把阴影重绘节流放宽，少做几次重型阴影 pass。 */
+  let lastLitChangeAt = -1e9;
+  let shadowRefreshMinMs = SHADOW_REFRESH_MIN_MS;
   function applyLighting(hour: number, force = false) {
     displayHour = hour;
     // 太阳与阴影必须同进同退：早期版本里方向光逐帧转动、阴影贴图隔几帧（或隔一个 sunShadowDelta）
@@ -287,6 +290,11 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     const step = quality.sunShadowDelta;
     const stepped = Math.round(hour / step) * step;
     if (!force && stepped === litStep) return;
+    // 快速连续拨动（拖时间条）：相邻两次台阶变化间隔 < 220ms 视为拖动中，阴影重绘节流放宽到 300ms；
+    // 松手后下一段静止里 tick 与最后一次 shadowStale 会把阴影补到最终时刻。
+    const changeAt = performance.now();
+    shadowRefreshMinMs = changeAt - lastLitChangeAt < 220 ? 300 : SHADOW_REFRESH_MIN_MS;
+    lastLitChangeAt = changeAt;
     litStep = stepped;
     shadowStale = true;
   }
@@ -821,6 +829,10 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   }
   const weaponModel = life.group.getObjectByName('campus-demolition-weapon');
   const nightGlow = campus.group.getObjectByName('streetlight-ground-glow');
+  // 低档（核显 / 软件渲染 / 丢过上下文的机器）不把三座隐藏室内放进启动预热：它们是 4 组材质里
+  // 最重的几组（教室 / 场馆 / 图书馆室内，平时在航拍与室外玩法中根本看不到），核显上这一步
+  // 会让「预热光影」卡在 97% 十几秒、甚至触发驱动复位。改为等三维就绪后空闲时逐组后台预热。
+  const deferredInteriors = quality.tier === 'low' ? [libraryInterior.group, gymInterior.group, teachingInterior.group] : [];
   // 原来只预热了天气 / 天空 / 霓虹 / 武器视模；隐藏的室内场景与玩法特效组在首次
   // 进入（cullDistantDetails 把 visible 切为 true）时才编译，造成进入场景的停顿。
   const precompileTargets: THREE.Object3D[] = [
@@ -828,18 +840,19 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     ...(nightGlow ? [nightGlow] : []),
     ...(weaponModel ? [weaponModel] : []),
     campus.group, life.group,
-    libraryInterior.group, gymInterior.group, teachingInterior.group,
+    ...(deferredInteriors.length ? [] : [libraryInterior.group, gymInterior.group, teachingInterior.group]),
     ...sloganSigns.map(sign => sign.group),
   ];
   await reportLoading(97.1, '正在预热光影');
   let compiledGroups = 0;
   let materialError: unknown;
-  // 逐批（每批 2 组）串行预热：早先把 11 组材质的 compileAsync 一次性全部丢给显卡，GPU 进程
+  // 逐组串行预热（每次只编译 1 组）：早先把 11 组材质的 compileAsync 一次性全部丢给显卡，GPU 进程
   // 连续满负荷 6 秒以上，核显 / 混合显卡的驱动很容易触发 TDR 复位——表现就是加载到「预热光影」
-  // 时页面卡死、随后 WebGL 上下文丢失变白屏。现在每批之间让出一帧并平滑推进 97→99 的进度。
+  // 时页面卡死、随后 WebGL 上下文丢失变白屏；就算分批，单批太大也会让幕布长时间不动。
+  // 现在每编译完一组就让出一帧、上报进度（97→99 平滑推进），进度条与标语在每组之间都能刷新。
   const prepareMaterials = (async () => {
-    for (let start = 0; start < precompileTargets.length; start += 2) {
-      const chunk = precompileTargets.slice(start, start + 2);
+    for (let start = 0; start < precompileTargets.length; start += 1) {
+      const chunk = precompileTargets.slice(start, start + 1);
       await Promise.all(chunk.map(group => precompileGroup(group).catch(error => { materialError ??= error; })));
       compiledGroups += chunk.length;
       callbacks.loading?.(97 + (compiledGroups / precompileTargets.length) * 2, '正在预热光影');
@@ -849,6 +862,21 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   })().catch(error => {
     console.warn('Interactive scene effects could not be precompiled:', error);
   });
+  // 低档跳过的隐藏室内：三维就绪后每隔约 1.2 秒在空闲时补编译 1 组（不占启动进度），
+  // 玩家真走进去时着色器已经就绪；窗口销毁 / 切换时停止。
+  if (deferredInteriors.length) {
+    void prepareMaterials.then(async () => {
+      for (const group of deferredInteriors) {
+        await new Promise<void>(resolve => {
+          const timer = setTimeout(resolve, 1200);
+          abort.signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+        });
+        if (disposed || suspended) return;
+        await precompileGroup(group).catch(() => undefined);
+        await nextPaint();
+      }
+    });
+  }
   // Distance culling for enclosed interiors and small set-dressing groups: an
   // overview camera cannot see inside opaque shells, yet every mesh inside them
   // would still cost a draw call. Each entry is shown again as the view nears it.
@@ -1166,7 +1194,7 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     // 航拍全景视图阴影间隔再放宽一倍：全景里头阴影只有几个像素，没必要 4 帧就重画一次整张阴影贴图。
     const shadowEvery = Math.max(1, Math.round(quality.shadowIntervalFrames * (overhead > .5 ? 2 : 1)));
     const shadowTick = frameStamp % shadowEvery === 0;
-    if ((shadowStale && now - lastShadowRefreshAt >= SHADOW_REFRESH_MIN_MS) || shadowTick) {
+    if ((shadowStale && now - lastShadowRefreshAt >= shadowRefreshMinMs) || shadowTick) {
       lastShadowRefreshAt = now;
       shadowStale = false;
       // 灯光与阴影同刻提交：太阳方向 / 环境色与阴影贴图永远在同一次渲染里一起更新。

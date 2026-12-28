@@ -595,18 +595,67 @@ function watchdogTick() {
   experience.dataset.ready = 'true';
   bootActive = false;
 }
+/** 加载进度条的「显示值」：上报的是目标值，真正画到条上的数字由 rAF 每帧向目标缓动逼近。
+ *  原来每次上报直接改 width（还叠了一层 CSS transition），阶段之间一大跳、后续又久停不动，
+ *  看上去就是「一下跳过去、随后卡住」。现在：
+ *  ① 目标一跳，进度条在几帧内平滑追上（指数缓动，不超调）；
+ *  ② 长时间等下载 / 预热着色器时，目标不变也会按等待时长最多向前「蠕」几格（从不虚报接近 100%），
+ *     进度条和百分比始终在慢慢动，不会钉死在一个数字上；
+ *  ③ 真正的 100% 只在全部准备完成时立即落定。 */
+const loadingDisplay = { target: 0, shown: 0, raf: 0, stage: '', targetAt: 0 };
+function formatLoadingValue(value: number) {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? `${rounded}%` : `${rounded.toFixed(1)}%`;
+}
+function paintLoading(value: number) {
+  const exact = Math.max(0, Math.min(100, value));
+  const progressBar = $('#loading-progress');
+  const rounded = Math.round(exact);
+  progressBar.setAttribute('aria-valuenow', String(rounded));
+  progressBar.setAttribute('aria-valuetext', `${rounded}%`);
+  const text = formatLoadingValue(exact);
+  const fill = $('#loading-progress-fill');
+  if (fill.style.width !== `${text}`) fill.style.width = text;
+  const percent = $('#loading-percent');
+  if (percent.textContent !== text) percent.textContent = text;
+}
+function scheduleLoadingFrame() {
+  if (loadingDisplay.raf) return;
+  if (typeof requestAnimationFrame === 'function') loadingDisplay.raf = requestAnimationFrame(stepLoadingFrame) as unknown as number;
+  else loadingDisplay.raf = setTimeout(stepLoadingFrame, 40) as unknown as number;
+}
+function stepLoadingFrame() {
+  loadingDisplay.raf = 0;
+  const target = loadingDisplay.target;
+  if (target >= 100) { loadingDisplay.shown = 100; paintLoading(100); return; }
+  let shown = loadingDisplay.shown;
+  if (shown < target) {
+    // 向目标指数缓动，并保底每帧至少走一点，长距离跃迁也只需约 0.3–0.5 秒。
+    shown += Math.max((target - shown) * 0.16, 0.25);
+    if (shown > target) shown = target;
+  } else {
+    // 等待期蠕进：目标不变越久，允许再多走一点（按等待秒数增长，最多 +6%），
+// 进度条与百分比在长时间预热着色器 / 下载时也一直在慢慢动，但不会越过 99.2% 虚报完成。
+    const waited = Math.max(0, performance.now() - loadingDisplay.targetAt) / 1000;
+    const cap = Math.min(99.2, target + Math.min(6, 0.5 + waited * 0.4));
+    if (shown < cap && shown < 99.2) shown = Math.min(cap, shown + 0.05);
+  }
+  loadingDisplay.shown = shown;
+  paintLoading(Math.round(shown * 10) / 10);
+  if (loadingDisplay.shown < Math.min(99.2, loadingDisplay.target + 6)) scheduleLoadingFrame();
+}
 function setLoadingProgress(progress: number, stage: string) {
   if (bootActive) lastProgressAt = performance.now();
-  // 97→100 的着色器预热按组连续上报小数：宽度保留精确值、百分比显示一位小数，
-  // 让主线程搭建场景期间的进度条不再一格一格地跳，且绝不提前报 100%。
   const exact = Math.max(0, Math.min(100, progress));
-  const value = Math.round(exact);
-  const progressBar = $('#loading-progress');
-  progressBar.setAttribute('aria-valuenow', String(value));
-  progressBar.setAttribute('aria-valuetext', `${value}%`);
-  $('#loading-progress-fill').style.width = `${exact}%`;
-  $('#loading-percent').textContent = Number.isInteger(exact) ? `${exact}%` : `${exact.toFixed(1)}%`;
-  $('#loading-stage').textContent = stage;
+  if (exact !== loadingDisplay.target) { loadingDisplay.target = exact; loadingDisplay.targetAt = performance.now(); }
+  if (stage !== loadingDisplay.stage) {
+    loadingDisplay.stage = stage;
+    if ($('#loading-stage').textContent !== stage) $('#loading-stage').textContent = stage;
+  }
+  if (exact >= 100) { loadingDisplay.shown = 100; paintLoading(100); return; }
+  if (loadingDisplay.shown > exact) loadingDisplay.shown = exact;
+  paintLoading(Math.round(loadingDisplay.shown * 10) / 10);
+  scheduleLoadingFrame();
 }
 function boot(retry = false) {
   if (bootPromise && !retry) return bootPromise;
@@ -618,6 +667,7 @@ function boot(retry = false) {
   delete experience.dataset.ready;
   $('#loading').classList.remove('done');
   $('#loading-progress').setAttribute('aria-busy', 'true');
+  loadingDisplay.target = 0; loadingDisplay.shown = 0;
   setLoadingProgress(2, '正在准备校园场景');
   loadingView.start();
   bootActive = true;

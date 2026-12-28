@@ -55,7 +55,7 @@ describe('campus page integration', () => {
     expect(document.querySelector('.loading-slogan')?.textContent).toContain('校园的故事');
   });
 
-  it('advances shader prewarm progress in smooth decimals and always finishes at 100%', () => {
+  it('eases the loading progress bar smoothly while waiting and always finishes at 100%', async () => {
     const progress = document.querySelector<HTMLElement>('#loading-progress')!;
     const fill = document.querySelector<HTMLElement>('#loading-progress-fill')!;
     const percent = document.querySelector<HTMLElement>('#loading-percent')!;
@@ -65,10 +65,12 @@ describe('campus page integration', () => {
       expect(percent.textContent).toBe('97.4%');
       expect(progress.getAttribute('aria-valuenow')).toBe('97');
       expect(document.querySelector('#loading-stage')?.textContent).toBe('正在预热光影');
+      // 目标不变时进度条会自己缓慢向前蠕进（不再钉死在一个数字上）。
+      await vi.waitFor(() => expect(parseFloat(fill.style.width)).toBeGreaterThan(97.4), { timeout: 2000 });
       worldCreation.loading?.(98.6, '正在预热光影');
-      expect(fill.style.width).toBe('98.6%');
-      expect(percent.textContent).toBe('98.6%');
-      expect(progress.getAttribute('aria-valuenow')).toBe('99');
+      // 新目标由 rAF 逐帧缓动追上，而不是瞬间跳过去。
+      await vi.waitFor(() => expect(parseFloat(percent.textContent!)).toBeGreaterThan(98.4), { timeout: 2000 });
+      expect(parseFloat(fill.style.width)).toBeLessThanOrEqual(99.2);
     } finally {
       worldCreation.loading?.(100, '正在打开校园');
     }

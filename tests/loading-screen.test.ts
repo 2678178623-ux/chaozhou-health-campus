@@ -15,15 +15,16 @@ describe('loading screen slogans', () => {
     expect(element.textContent).toBe(LOADING_SLOGANS[0]);
 
     vi.advanceTimersByTime(1000);
-    // 先淡出，再换句，避免文字在半透明时突然跳变。
+    // 新一句立刻换上并播放一次「淡入上浮」CSS 动画：不再先靠定时器把旧句淡出再换字，
+    // 这样即使主线程被搭建 / 着色器预热卡住，标语也始终是可见的。
+    expect(element.textContent).toBe(LOADING_SLOGANS[1]);
     expect(element.classList.contains('is-switching')).toBe(true);
-    expect(element.textContent).toBe(LOADING_SLOGANS[0]);
 
     vi.advanceTimersByTime(300);
     expect(element.textContent).toBe(LOADING_SLOGANS[1]);
     expect(element.classList.contains('is-switching')).toBe(false);
 
-    vi.advanceTimersByTime(1000 + 300);
+    vi.advanceTimersByTime(1000);
     expect(element.textContent).toBe(LOADING_SLOGANS[2]);
     slogans.dispose();
   });
