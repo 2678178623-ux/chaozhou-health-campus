@@ -49,6 +49,10 @@ type TargetRecord = {
   /** 首次命中时替换为按楼栋克隆的材质，用于随结构损伤逐级熏黑；复原时换回原材质。 */
   tintEntries: { mesh: THREE.Mesh; original: THREE.Material | THREE.Material[] }[];
   tintClones: Map<THREE.Material, THREE.MeshStandardMaterial>;
+  /** 坍塌后经过的秒数（未坍塌为 0）：达到时限后清走废墟并自动重建校舍。 */
+  ruinAge: number;
+  /** 本楼坍塌产生的废墟组（campus-demolition-rubble），重建时整组移出。 */
+  rubble: THREE.Group | null;
 };
 type Shot = {
   mesh: THREE.Object3D;
@@ -77,6 +81,8 @@ type Debris = {
   body: CANNON.Body | null;
   age: number;
   persistent: boolean;
+  /** 坍塌楼体的持久碎块所属的楼栋记录，用于自动重建时精确回收。 */
+  owner?: TargetRecord;
 };
 
 const fireIntervals: Record<DemolitionWeapon, number> = { rocket: .48, gatling: .115 };
@@ -96,6 +102,36 @@ const maxLiveEffects = 320;
 const maxLiveDebris = 320;
 /** 每种短命特效材质最多保留的复用实例数（超出则按原逻辑释放）。 */
 const maxPooledPerKind = 16;
+/**
+ * 短命特效材质的「配方」：池化复用（effectMaterial）与启动预热（createWarmupGroup）共用同一份，
+ * 避免「预热用一套参数、真用另一套」导致程序缓存命中不了。
+ * key 与各处取材质的键一一对应（impact-smoke-0..3 / plume-smoke-0..2 / stage-dust-0..2 …）。
+ */
+const effectRecipes: Record<string, { color: string; opacity: number; additive?: boolean; doubleSide?: boolean }> = {
+  'muzzle-flash': { color: '#fff2bd', opacity: .98, additive: true },
+  'stage-ring': { color: '#d8c6a6', opacity: .62 },
+  'stage-dust-0': { color: '#8a7f70', opacity: .6 },
+  'stage-dust-1': { color: '#a39785', opacity: .6 },
+  'stage-dust-2': { color: '#6f675c', opacity: .6 },
+  'plume-smoke-0': { color: '#2a2c2c', opacity: .5 },
+  'plume-smoke-1': { color: '#3a3a38', opacity: .5 },
+  'plume-smoke-2': { color: '#4b4741', opacity: .5 },
+  'plume-ember': { color: '#ff9a3d', opacity: .85, additive: true },
+  'impact-flash': { color: '#fff9d8', opacity: .95, additive: true },
+  'impact-fire': { color: '#ff7b27', opacity: .94, additive: true },
+  'impact-ring': { color: '#ffcf75', opacity: .88 },
+  'impact-smoke-0': { color: '#202526', opacity: .68 },
+  'impact-smoke-1': { color: '#303536', opacity: .68 },
+  'impact-smoke-2': { color: '#474746', opacity: .68 },
+  'impact-smoke-3': { color: '#5b5a55', opacity: .68 },
+  'impact-spark-0': { color: '#ff5c20', opacity: 1, additive: true },
+  'impact-spark-1': { color: '#ffe08a', opacity: 1, additive: true },
+  'ground-scorch': { color: '#342b24', opacity: .58, doubleSide: true },
+  'trail-gatling': { color: '#7fe8f4', opacity: .7, additive: true },
+  'trail-rocket': { color: '#ffad55', opacity: .52, additive: true },
+};
+/** 冲击光的寿命 / 强度（火箭一发约 0.32s、加特林一发 0.1s；连射间隔 0.48 / 0.115s，1–2 盏常驻灯足够轮换）。 */
+const blastLightPoolSize = 2;
 const sootTint = new THREE.Color('#3f3a35');
 /** 每帧弹道朝向复用，避免逐发子弹分配 Vector3。 */
 const headingScratch = new THREE.Vector3();
@@ -127,6 +163,33 @@ export function createCampusDemolition(
 
   const effectsGroup = new THREE.Group();
   effectsGroup.name = 'campus-demolition-fx';
+  /**
+   * 冲击光常驻池（不随命中新建/删除）。
+   * three.js 的着色器程序按「场景里可见灯光数量」分键：此前每次命中都 new 一个 PointLight 再销毁，
+   * 第一次命中时全场景所有带灯材质都要为「多 1 盏点光」重新编译 → 主线程被卡住数秒（实测首次开火 6 秒无帧）。
+   * 现在预建 1–2 盏 0 强度点光并全程挂在场景里，命中只改强度 / 位置，灯光数量恒定 → 不再重编译。
+   */
+  const blastLights = Array.from({ length: blastLightPoolSize }, () => {
+    const light = new THREE.PointLight('#ff732b', 0, 88, 1.8);
+    light.name = 'campus-demolition-blast-light';
+    return { light, life: 0, duration: 1, peak: 0 };
+  });
+  const lightRig = new THREE.Group();
+  lightRig.name = 'campus-demolition-lights';
+  for (const slot of blastLights) lightRig.add(slot.light);
+  /** 让某一格常驻冲击光在命中点闪一下：优先占用剩余寿命最短的一格，连射时在几盏灯之间轮换。 */
+  function flashBlastLight(point: THREE.Vector3, peak: number, distance: number, duration: number) {
+    let slot = blastLights[0];
+    for (const candidate of blastLights) if (candidate.life < slot.life) slot = candidate;
+    slot.life = slot.duration = duration;
+    slot.peak = peak;
+    slot.light.distance = distance;
+    slot.light.intensity = peak;
+    slot.light.position.copy(point);
+  }
+  function resetBlastLights() {
+    for (const slot of blastLights) { slot.life = 0; slot.light.intensity = 0; }
+  }
   const sphereGeometry = new THREE.SphereGeometry(1, 10, 8);
   const smallSphereGeometry = new THREE.SphereGeometry(1, 7, 5);
   const debrisGeometry = new THREE.BoxGeometry(1, 1, 1);
@@ -177,7 +240,7 @@ export function createCampusDemolition(
     return { target, originalVisible: target.group.visible,
       originalCollapseVisibility: target.collapseGroups?.map(item => item.visible) ?? [], damage: 0, stage: 0, hits: 0, materials,
       rimMaterial: new THREE.MeshStandardMaterial({ color: base.clone().multiplyScalar(.92), roughness: .96, side: THREE.DoubleSide, transparent: true, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
-      markGroups: [], impactPoints: [], plumeTimer: 0, tintEntries: [], tintClones: new Map() };
+      markGroups: [], impactPoints: [], plumeTimer: 0, tintEntries: [], tintClones: new Map(), ruinAge: 0, rubble: null };
   });
   const physics = new CANNON.World({ gravity: new CANNON.Vec3(0, -18, 0) });
   physics.allowSleep = true;
@@ -198,6 +261,10 @@ export function createCampusDemolition(
   const debris: Debris[] = [];
   /** 短命特效材质按「种类 + 颜色」分池复用：连射时不再每秒创建 / 销毁上百个材质。 */
   const materialPools = new Map<string, THREE.MeshBasicMaterial[]>();
+  /** 预热组里新建的材质（池化配方各一份），dispose 时统一释放。 */
+  const warmupMaterials: THREE.Material[] = [];
+  /** 烟幕材质按池共享：每帧记录每个池键里离相机最近的烟球系数（1=正常，0=贴脸完全淡出）。 */
+  const smokeNearFade = new Map<string, number>();
   function acquireMaterial(key: string, create: () => THREE.MeshBasicMaterial) {
     const material = materialPools.get(key)?.pop();
     if (material) {
@@ -216,6 +283,19 @@ export function createCampusDemolition(
     if (pool.length >= maxPooledPerKind) { material.dispose(); return; }
     pool.push(material);
   }
+  function createEffectMaterial(key: string) {
+    const recipe = effectRecipes[key];
+    return new THREE.MeshBasicMaterial({
+      color: recipe.color,
+      transparent: true,
+      opacity: recipe.opacity,
+      blending: recipe.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
+      depthWrite: false,
+      side: recipe.doubleSide ? THREE.DoubleSide : THREE.FrontSide,
+    });
+  }
+  /** 取一个短命特效材质：池里有就复用（acquireMaterial 会还原 baseOpacity），没有就按配方新建。 */
+  const effectMaterial = (key: string) => acquireMaterial(key, () => createEffectMaterial(key));
   /** 命中检测的目标列表：只在建筑耐久 / 可见性变化时重建，避免每次开火 filter + map。 */
   const hittable: THREE.Group[] = [];
   let hittableDirty = true;
@@ -283,6 +363,7 @@ export function createCampusDemolition(
   }
   function clearEffects() {
     hittableDirty = true;
+    resetBlastLights();
     for (const shot of shots) shot.mesh.removeFromParent();
     shots.length = 0;
     for (const effect of effects) {
@@ -302,6 +383,8 @@ export function createCampusDemolition(
       record.markGroups.length = 0;
       record.impactPoints.length = 0;
       record.plumeTimer = 0;
+      record.ruinAge = 0;
+      record.rubble = null;
     }
     for (const geometry of fractureGeometries) geometry.dispose();
     fractureGeometries.clear();
@@ -317,7 +400,45 @@ export function createCampusDemolition(
       record.stage = 0;
       record.hits = 0;
       record.plumeTimer = 0;
+      record.ruinAge = 0;
+      record.rubble = null;
     }
+  }
+
+  /** 坍塌多少秒后自动清走废墟并重建校舍。 */
+  const ruinSeconds = 12;
+  /**
+   * 被毁楼栋的自动重建：回收本楼的碎块（刚体 + 网格 + 独立碎裂几何体）、移走废墟组与残余焦痕，
+   * 恢复楼体与室内组的显隐并清空损伤。没有这一步，每次坍塌都会留下 48–112 块永久碎块，
+   * 既让校园里堆满灰色方块废墟，也让刚体 / draw call 随着连续破坏越积越多。
+   */
+  function rebuildTarget(record: TargetRecord) {
+    for (let i = debris.length - 1; i >= 0; i--) {
+      const piece = debris[i];
+      if (piece.owner !== record) continue;
+      piece.mesh.removeFromParent();
+      if (piece.body) physics.removeBody(piece.body);
+      if (piece.mesh.geometry !== debrisGeometry) {
+        fractureGeometries.delete(piece.mesh.geometry);
+        piece.mesh.geometry.dispose();
+      }
+      debris.splice(i, 1);
+    }
+    record.rubble?.removeFromParent();
+    record.rubble = null;
+    for (const mark of record.markGroups) mark.removeFromParent();
+    record.markGroups.length = 0;
+    record.impactPoints.length = 0;
+    record.plumeTimer = 0;
+    record.ruinAge = 0;
+    record.target.group.visible = record.originalVisible;
+    record.target.collapseGroups?.forEach((item, index) => { item.visible = record.originalCollapseVisibility[index] ?? true; });
+    restoreDamageTint(record);
+    record.damage = 0;
+    record.stage = 0;
+    record.hits = 0;
+    hittableDirty = true;
+    message = `${record.target.name}废墟已清理 · 校舍已重建`;
   }
 
   /** 武器与特效层的显隐收敛到一处：破坏模式与自由持械共用同一把视模。 */
@@ -477,7 +598,7 @@ export function createCampusDemolition(
     projectile.position.copy(origin);
     projectile.quaternion.setFromUnitVectors(zAxis, destination.clone().sub(origin).normalize());
     effectsGroup.add(projectile);
-    const muzzleMaterial = acquireMaterial('muzzle-flash', () => new THREE.MeshBasicMaterial({ color: '#fff2bd', transparent: true, opacity: .98, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const muzzleMaterial = effectMaterial('muzzle-flash');
     const muzzleFlash = new THREE.Mesh(sphereGeometry, muzzleMaterial);
     muzzleFlash.name = 'campus-demolition-muzzle-flash';
     muzzleFlash.position.copy(origin).addScaledVector(forward, .52);
@@ -554,7 +675,7 @@ export function createCampusDemolition(
     }
   }
 
-  function addPhysicsDebris(mesh: THREE.Mesh, velocity: THREE.Vector3, spin: THREE.Vector3, persistent: boolean) {
+  function addPhysicsDebris(mesh: THREE.Mesh, velocity: THREE.Vector3, spin: THREE.Vector3, persistent: boolean, owner?: TargetRecord) {
     ensureGroundBody(mesh.position.x, mesh.position.z);
     const sx = Math.max(.06, mesh.scale.x), sy = Math.max(.06, mesh.scale.y), sz = Math.max(.06, mesh.scale.z);
     const volume = sx * sy * sz;
@@ -575,7 +696,7 @@ export function createCampusDemolition(
       const index = debris.findIndex(piece => !piece.persistent);
       retireDebris(index >= 0 ? index : 0);
     }
-    debris.push({ mesh, body, age: 0, persistent });
+    debris.push({ mesh, body, age: 0, persistent, owner });
   }
 
   function addDebris(position: THREE.Vector3, target: TargetRecord, count: number, spread: number, upward: number,
@@ -723,7 +844,7 @@ export function createCampusDemolition(
   /** 受损阶段跃升时从命中处崩出一圈尘土与冲击环，明确提示建筑进入新的受损阶段。 */
   function addDustBurst(point: THREE.Vector3, normal: THREE.Vector3, stage: number) {
     const ringKey = 'stage-ring';
-    const ringMaterial = acquireMaterial(ringKey, () => new THREE.MeshBasicMaterial({ color: '#d8c6a6', transparent: true, opacity: .62, depthWrite: false }));
+    const ringMaterial = effectMaterial(ringKey);
     const ring = new THREE.Mesh(ringGeometry, ringMaterial);
     ring.name = 'campus-damage-stage-ring';
     ring.position.copy(point).addScaledVector(normal, .07);
@@ -733,7 +854,7 @@ export function createCampusDemolition(
     const count = reducedMotion ? 3 : 5 + stage * 3;
     for (let i = 0; i < count; i++) {
       const dustKey = `stage-dust-${i % 3}`;
-      const material = acquireMaterial(dustKey, () => new THREE.MeshBasicMaterial({ color: ['#8a7f70', '#a39785', '#6f675c'][i % 3], transparent: true, opacity: .6 + Math.random() * .2, depthWrite: false }));
+      const material = effectMaterial(dustKey);
       material.opacity = .6 + Math.random() * .2;
       const dust = new THREE.Mesh(sphereGeometry, material);
       dust.name = 'campus-damage-dust';
@@ -754,7 +875,7 @@ export function createCampusDemolition(
     for (let i = 0; i < puffs; i++) {
       const shade = Math.floor(Math.random() * 3);
       const smokeKey = `plume-smoke-${shade}`;
-      const material = acquireMaterial(smokeKey, () => new THREE.MeshBasicMaterial({ color: ['#2a2c2c', '#3a3a38', '#4b4741'][shade], transparent: true, opacity: .5 + Math.random() * .2, depthWrite: false }));
+      const material = effectMaterial(smokeKey);
       material.opacity = .5 + Math.random() * .2;
       const smoke = new THREE.Mesh(smallSphereGeometry, material);
       smoke.name = 'campus-damage-smoke';
@@ -765,7 +886,7 @@ export function createCampusDemolition(
     }
     if (stage >= 2 && Math.random() < .45) {
       const emberKey = 'plume-ember';
-      const material = acquireMaterial(emberKey, () => new THREE.MeshBasicMaterial({ color: '#ff9a3d', transparent: true, opacity: .85, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const material = effectMaterial(emberKey);
       const ember = new THREE.Mesh(smallSphereGeometry, material);
       ember.name = 'campus-damage-ember';
       ember.position.copy(source);
@@ -777,7 +898,7 @@ export function createCampusDemolition(
   function impact(point: THREE.Vector3, normal: THREE.Vector3, target?: TargetRecord, weaponType: DemolitionWeapon = 'rocket') {
     const gatlingHit = weaponType === 'gatling';
     const flashKey = 'impact-flash';
-    const flashMaterial = acquireMaterial(flashKey, () => new THREE.MeshBasicMaterial({ color: '#fff9d8', transparent: true, opacity: .95, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const flashMaterial = effectMaterial(flashKey);
     const flash = new THREE.Mesh(sphereGeometry, flashMaterial);
     flash.name = gatlingHit ? 'campus-gatling-impact-flash' : 'campus-demolition-flash';
     flash.position.copy(point);
@@ -785,23 +906,18 @@ export function createCampusDemolition(
     addEffect(flash, flashMaterial, 'flash', gatlingHit ? .075 : .2, new THREE.Vector3(), gatlingHit ? 2.2 : 11, flashKey);
 
     const fireKey = 'impact-fire';
-    const fireMaterial = acquireMaterial(fireKey, () => new THREE.MeshBasicMaterial({ color: '#ff7b27', transparent: true, opacity: .94, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const fireMaterial = effectMaterial(fireKey);
     const fire = new THREE.Mesh(sphereGeometry, fireMaterial);
     fire.name = gatlingHit ? 'campus-gatling-impact-puff' : 'campus-demolition-fireball';
     fire.position.copy(point);
     fire.scale.setScalar(gatlingHit ? .12 : .36);
     addEffect(fire, fireMaterial, 'fire', gatlingHit ? .14 : .62, new THREE.Vector3(), gatlingHit ? 1.2 : 7, fireKey);
 
-    const light = new THREE.PointLight('#ff732b', gatlingHit ? 8 : 48, gatlingHit ? 18 : 88, 1.8);
-    light.name = 'campus-demolition-blast-light';
-    light.position.copy(point);
-    effectsGroup.add(light);
-    const lightKey = 'blast-light-stub';
-    const lightMaterial = acquireMaterial(lightKey, () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }));
-    addEffect(light, lightMaterial, 'flash', gatlingHit ? .1 : .32, new THREE.Vector3(), gatlingHit ? 8 : 48, lightKey);
+    // 冲击光走常驻灯池：不再每次命中 new PointLight / 新建材质（那会让全场景着色器重编译）。
+    flashBlastLight(point, gatlingHit ? 8 : 48, gatlingHit ? 18 : 88, gatlingHit ? .1 : .32);
 
     const ringKey = 'impact-ring';
-    const ringMaterial = acquireMaterial(ringKey, () => new THREE.MeshBasicMaterial({ color: '#ffcf75', transparent: true, opacity: .88, depthWrite: false }));
+    const ringMaterial = effectMaterial(ringKey);
     const ring = new THREE.Mesh(ringGeometry, ringMaterial);
     ring.name = gatlingHit ? 'campus-gatling-impact-ring' : 'campus-demolition-shockwave';
     ring.position.copy(point).addScaledVector(normal, .06);
@@ -809,28 +925,25 @@ export function createCampusDemolition(
     ring.scale.setScalar(gatlingHit ? .06 : .16);
     addEffect(ring, ringMaterial, 'ring', gatlingHit ? .16 : .42, new THREE.Vector3(), gatlingHit ? 2.4 : 10, ringKey);
 
-    const smokeCount = gatlingHit ? (reducedMotion ? 2 : 4) : reducedMotion ? 7 : 19;
+    // 加特林每秒 8~9 发，如果每发都炸出一团深色大烟球，持续按住开火时烟会堆在枪口前把画面糊死：
+    // 单发只留 1~2 团、更小更淡、寿命更短的烟；火箭保持原来的大烟团。
+    const smokeCount = gatlingHit ? (reducedMotion ? 1 : 2) : reducedMotion ? 7 : 19;
     for (let i = 0; i < smokeCount; i++) {
       const smokeKey = `impact-smoke-${i % 4}`;
-      const material = acquireMaterial(smokeKey, () => new THREE.MeshBasicMaterial({
-        color: ['#202526', '#303536', '#474746', '#5b5a55'][i % 4],
-        transparent: true,
-        opacity: .68 + Math.random() * .2,
-        depthWrite: false,
-      }));
-      material.opacity = .68 + Math.random() * .2;
+      const material = effectMaterial(smokeKey);
+      material.opacity = gatlingHit ? .34 + Math.random() * .14 : .68 + Math.random() * .2;
       const smoke = new THREE.Mesh(sphereGeometry, material);
       smoke.name = gatlingHit ? 'campus-gatling-impact-smoke' : 'campus-demolition-smoke';
-      smoke.position.copy(point).add(new THREE.Vector3((Math.random() - .5) * 2.4, Math.random() * 2.2, (Math.random() - .5) * 2.4));
-      smoke.scale.setScalar(.42 + Math.random() * .4);
-      addEffect(smoke, material, 'smoke', (gatlingHit ? .38 : 2.3) + Math.random() * (gatlingHit ? .28 : 1.5),
-        new THREE.Vector3((Math.random() - .5) * 2.2, gatlingHit ? 1.2 + Math.random() * 2 : 3.5 + Math.random() * 4.2, (Math.random() - .5) * 2.2), gatlingHit ? 1.4 + Math.random() : 7 + Math.random() * 7, smokeKey);
+      smoke.position.copy(point).add(new THREE.Vector3((Math.random() - .5) * (gatlingHit ? 1.2 : 2.4), Math.random() * (gatlingHit ? 1.1 : 2.2), (Math.random() - .5) * (gatlingHit ? 1.2 : 2.4)));
+      smoke.scale.setScalar(gatlingHit ? .28 + Math.random() * .2 : .42 + Math.random() * .4);
+      addEffect(smoke, material, 'smoke', (gatlingHit ? .26 : 2.3) + Math.random() * (gatlingHit ? .2 : 1.5),
+        new THREE.Vector3((Math.random() - .5) * 2.2, gatlingHit ? 1.2 + Math.random() * 2 : 3.5 + Math.random() * 4.2, (Math.random() - .5) * 2.2), gatlingHit ? 1.1 + Math.random() * .5 : 7 + Math.random() * 7, smokeKey);
     }
 
     const sparks = gatlingHit ? (reducedMotion ? 3 : 7) : reducedMotion ? 8 : 24;
     for (let i = 0; i < sparks; i++) {
       const sparkKey = `impact-spark-${i % 3 === 0 ? 0 : 1}`;
-      const material = acquireMaterial(sparkKey, () => new THREE.MeshBasicMaterial({ color: i % 3 === 0 ? '#ff5c20' : '#ffe08a', transparent: true, opacity: 1, blending: THREE.AdditiveBlending, depthWrite: false }));
+      const material = effectMaterial(sparkKey);
       const spark = new THREE.Mesh(smallSphereGeometry, material);
       spark.name = gatlingHit ? 'campus-gatling-impact-spark' : 'campus-demolition-spark';
       spark.position.copy(point);
@@ -844,7 +957,7 @@ export function createCampusDemolition(
     if (!target) {
       if (normal.y > .6) {
         const scorchKey = 'ground-scorch';
-        const scorchMaterial = acquireMaterial(scorchKey, () => new THREE.MeshBasicMaterial({ color: '#342b24', transparent: true, opacity: .58, side: THREE.DoubleSide, depthWrite: false }));
+        const scorchMaterial = effectMaterial(scorchKey);
         const scorch = new THREE.Mesh(scorchGeometry, scorchMaterial);
         scorch.name = 'campus-ground-impact-scorch';
         scorch.position.copy(point).addScaledVector(normal, .045);
@@ -883,6 +996,8 @@ export function createCampusDemolition(
       const rubble = new THREE.Group();
       rubble.name = 'campus-demolition-rubble';
       effectsGroup.add(rubble);
+      target.rubble = rubble;
+      target.ruinAge = 0;
       for (let i = 0; i < count; i++) {
         const cell = Math.floor((i + .5) * gridCount / count);
         const ix = cell % columnsX;
@@ -907,7 +1022,7 @@ export function createCampusDemolition(
         away.normalize();
         const kick = 1.6 + Math.random() * 3.4;
         addPhysicsDebris(chunk, away.multiplyScalar(kick).add(new THREE.Vector3(0, 1.4 + Math.random() * 2, 0)),
-          new THREE.Vector3((Math.random() - .5) * 2.2, (Math.random() - .5) * 2.2, (Math.random() - .5) * 2.2), true);
+          new THREE.Vector3((Math.random() - .5) * 2.2, (Math.random() - .5) * 2.2, (Math.random() - .5) * 2.2), true, target);
       }
       message = `${target.target.name}已坍塌`;
       return;
@@ -930,13 +1045,30 @@ export function createCampusDemolition(
     message = `${gatlingHit ? '加特林命中' : '命中'}${target.target.name} · 结构受损 ${percent}%${label ? ` · ${label}` : ''}`;
   }
 
-  function update(delta: number) {
+  function update(delta: number, cameraPosition?: THREE.Vector3) {
     if (!Number.isFinite(delta) || delta <= 0 || !armed()) return state();
     const dt = Math.min(delta, .2);
+    // 贴脸烟幕淡出：烟球离相机越近越透明（1.2m 内完全淡出，4.2m 外不受影响），
+    // 材质按池共享所以取同一池键中离相机最近的那一刻；不传相机位置时（测试）保持原样。
+    if (cameraPosition) {
+      smokeNearFade.clear();
+      for (const effect of effects) {
+        if (effect.kind !== 'smoke' || !effect.pool) continue;
+        const level = THREE.MathUtils.smoothstep(effect.mesh.position.distanceTo(cameraPosition), 1.2, 4.2);
+        const known = smokeNearFade.get(effect.pool);
+        if (known === undefined || level < known) smokeNearFade.set(effect.pool, level);
+      }
+    }
     cooldown = Math.max(0, cooldown - dt);
     weaponKick = Math.max(0, weaponKick - dt * 7.5);
     weaponSpinTime = Math.max(0, weaponSpinTime - dt);
     gatlingRotor.rotation.z += dt * (weaponSpinTime > 0 ? 78 : 0);
+    // 常驻冲击光按寿命衰减到 0（灯光数量恒定，只改强度）。
+    for (const slot of blastLights) {
+      if (slot.life <= 0) continue;
+      slot.life = Math.max(0, slot.life - dt);
+      slot.light.intensity = slot.peak * (slot.life / slot.duration);
+    }
     for (let i = shots.length - 1; i >= 0; i--) {
       const shot = shots[i];
       shot.elapsed += dt;
@@ -948,7 +1080,7 @@ export function createCampusDemolition(
       if (shot.trailAt <= 0 && progress < 1) {
         shot.trailAt = shot.weapon === 'gatling' ? .08 : .045;
         const poolKey = `trail-${shot.weapon}`;
-        const material = acquireMaterial(poolKey, () => new THREE.MeshBasicMaterial({ color: shot.weapon === 'gatling' ? '#7fe8f4' : '#ffad55', transparent: true, opacity: shot.weapon === 'gatling' ? .7 : .52, blending: THREE.AdditiveBlending, depthWrite: false }));
+        const material = effectMaterial(poolKey);
         const trail = new THREE.Mesh(smallSphereGeometry, material);
         trail.name = shot.weapon === 'gatling' ? 'campus-gatling-tracer' : 'campus-demolition-rocket-trail';
         trail.position.copy(shot.mesh.position).addScaledVector(heading, -.34);
@@ -971,7 +1103,8 @@ export function createCampusDemolition(
       if (effect.kind === 'smoke') {
         effect.mesh.position.addScaledVector(effect.velocity, dt);
         effect.mesh.scale.setScalar(.55 + progress * effect.endScale);
-        (effect.material as THREE.MeshBasicMaterial).opacity = .72 * fade ** 1.25;
+        const near = effect.pool ? (smokeNearFade.get(effect.pool) ?? 1) : 1;
+        (effect.material as THREE.MeshBasicMaterial).opacity = .72 * fade ** 1.25 * near;
       } else if (effect.kind === 'fire') {
         effect.mesh.scale.setScalar(.35 + Math.sin(progress * Math.PI) * effect.endScale);
         (effect.material as THREE.MeshBasicMaterial).opacity = .94 * fade;
@@ -1016,6 +1149,12 @@ export function createCampusDemolition(
         retireDebris(i);
       }
     }
+    // 废墟限时：坍塌一段时间后自动清走废墟并重建校舍，避免灰色碎块长期占着场景与刚体。
+    for (const record of records) {
+      if (record.damage < structureDurability) continue;
+      record.ruinAge += dt;
+      if (record.ruinAge >= ruinSeconds) rebuildTarget(record);
+    }
     return state();
   }
 
@@ -1036,10 +1175,52 @@ export function createCampusDemolition(
     for (const materials of debrisMaterials.values()) materials.forEach(material => material.dispose());
     for (const pool of materialPools.values()) for (const material of pool) material.dispose();
     materialPools.clear();
+    for (const material of warmupMaterials) material.dispose();
+    warmupMaterials.length = 0;
+    for (const slot of blastLights) { slot.life = 0; slot.light.intensity = 0; }
     group.clear();
   }
 
-  return { group, start, cancel, arm, holster, aim, fire, setWeapon, update, dispose, get state() { return state(); } };
+  const warmup = buildWarmupGroup();
+
+  return { group, lightRig, warmup, start, cancel, arm, holster, aim, fire, setWeapon, update, dispose, get state() { return state(); } };
+
+  /**
+   * 预热组：把「第一次命中 / 第一次开火才会用到」的材质各建一个隐藏网格放进组里，
+   * world.ts 的 renderer.compileAsync 会用真实场景的灯光状态把它们一起编译好，
+   * 首次开火就不再现场编译着色器（配合常驻冲击光，灯光数量也从头到尾不变）。
+   * 这些网格 visible=false，不进渲染；材质单独登记在 warmupMaterials 里以便 dispose 时释放。
+   */
+  function buildWarmupGroup() {
+    const group = new THREE.Group();
+    group.name = 'campus-demolition-warmup';
+    group.visible = false;
+    const add = (geometry: THREE.BufferGeometry, material: THREE.Material) => {
+      if (!warmupMaterials.includes(material)) warmupMaterials.push(material);
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.name = 'campus-demolition-warmup-mesh';
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      return mesh;
+    };
+    // 短命特效材质：所有池化配方各来一个
+    for (const key of Object.keys(effectRecipes)) add(smallSphereGeometry, createEffectMaterial(key));
+    // 弹体 / 子弹 / 破损贴花 / 裂纹 / 碎块
+    add(rocketBodyGeometry, rocketBodyMaterial);
+    add(rocketNoseGeometry, rocketNoseMaterial);
+    add(smallSphereGeometry, gatlingRoundMaterial);
+    add(sootGeometry, sootMaterial);
+    add(breachRimGeometries[0], breachHoleMaterial);
+    const crack = new THREE.LineSegments(crackGeometries[0], crackMaterial);
+    crack.name = 'campus-demolition-warmup-crack';
+    group.add(crack);
+    for (const record of records) {
+      for (const material of record.materials) add(debrisGeometry, material);
+      add(breachRimGeometries[0], record.rimMaterial);
+    }
+    // 坍塌时的随机断面（createFractureGeometry）与新命中的碎块共用 record.materials，上面已经覆盖。
+    return group;
+  }
 
   function createLauncher() {
     const launcher = new THREE.Group();

@@ -101,8 +101,9 @@ type StationModel = {
 
 /**
  * 排队候车乘客统一使用玩家当前选中的角色形象（校服学生 / 吉祥物）。
- * - GLB 吉祥物：只建一份原型，再以 SkeletonUtils.clone 共享几何与材质，
- *   每名乘客仅 1 个 SkinnedMesh，120 名乘客也不会拖慢帧率。
+ * - GLB 吉祥物：只建一份原型（克隆前摘掉 userData 里对 Object3D 的引用，避免
+ *   SkeletonUtils.clone 的 JSON 深拷贝把整张蒙皮网格序列化），再共享几何与材质，
+ *   每名乘客仅 1 个 SkinnedMesh，120 名乘客的克隆只要毫秒级。
  * - 校服学生 / 无 GLB 的吉祥物：使用与玩家配色一致的轻量程序化模型，
  *   共享几何与材质，保持原有 draw call 预算。
  */
@@ -128,6 +129,18 @@ function createPlayerLook(character: PlayerCharacterId) {
         geometries.add(object.geometry);
         const list = Array.isArray(object.material) ? object.material : [object.material];
         for (const material of list) materials.set(material.uuid, material as THREE.MeshStandardMaterial);
+      }
+    });
+    // SkeletonUtils.clone 内部用 JSON.parse(JSON.stringify(userData)) 深拷贝 userData，
+    // 而 GLB 角色的 userData.bodyMesh 挂着一个活的 SkinnedMesh（牵着整份几何与父节点链）。
+    // 每克隆一名乘客都会把整张网格序列化成 ~0.6 MB 字符串（约 13 ms + 大量临时垃圾）；
+    // 30 个候车亭 × 4 名乘客 = 120 次克隆，启动或切换角色时会卡住约 20 秒、JS 堆涨到 1.4 GB。
+    // 候车乘客用不到 bodyMesh（只有玩家本体在贴脸时隐藏身体才用），克隆前把 userData 里的
+    // Object3D 引用摘掉后，同样 120 次克隆只要 ~9 ms、堆增约 7 MB。
+    prototype.traverse(object => {
+      for (const key of Object.keys(object.userData)) {
+        const value = object.userData[key] as { isObject3D?: boolean } | null;
+        if (value && typeof value === 'object' && value.isObject3D) delete object.userData[key];
       }
     });
   }

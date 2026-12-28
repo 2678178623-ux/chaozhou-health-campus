@@ -364,6 +364,12 @@ export function createMascot(id: MascotId, name?: string) {
     glasses: [.4, .41, .34], naiwa: [.4, .38, .32], doubao: [.405, .415, .34],
     hippo: [.5, .46, .44],
   };
+  // 骑行头盔按头部实测尺寸缩放 / 定位（相对 head 原点）。程序化大头直接用脸型半径；
+  // 导入的 GLB 角色在 mascot-assets 里按蒙皮权重量出头骨顶点包围盒，写入同一个字段。
+  {
+    const [fx, fy, fz] = faceScales[spec.detail];
+    head.userData.helmetFit = { cx: 0, cy: 0, cz: 0, rx: fx, ry: fy, rz: fz };
+  }
   if (!naiwa) {
     const [sx, sy, sz] = faceScales[spec.detail];
     if (spec.detail === 'dark-hair' || spec.detail === 'doubao') smooth(head, materials.hair, 'hair-back-volume', [0, .035, -.055], [sx * 1.09, sy * 1.1, sz * .97]);

@@ -325,6 +325,8 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
   type VehicleModel = {
     group: T.Group;
     update(distance: number, steer: number, braking: boolean, night: number): void;
+    /** 可选：第一人称骑行时隐藏挡在镜头前的车头部件（电动车整流罩 / 后视镜 / 大灯壳）。 */
+    setView?(firstPerson: boolean): void;
     reset?(): void;
     dispose(): void;
   };
@@ -569,13 +571,13 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
   const light=new T.PointLight('#fff0ca',0,20,1.55);
   const lamp=new T.SpotLight('#ffefc6',0,18,.45,.78,1.5);
   lamp.visible=false;
-  group.add(welcome.group,shop.group,soccer.group,basketball.group,snowball.group,sprint.group,demolition.group,dormGatling.group,student.group,shadow,light,lamp,lamp.target,cats.group,access.group,friends.group,gateSecurity.group,fleet.group,stations.group,christmasGifts.group,lifeStreet.group,lunchRack,deliveryPerson.group,thief.group,thiefShadow,flightXiaolin.group,thiefFlight.group);
+  group.add(welcome.group,shop.group,soccer.group,basketball.group,snowball.group,sprint.group,demolition.group,demolition.lightRig,demolition.warmup,dormGatling.group,student.group,shadow,light,lamp,lamp.target,cats.group,access.group,friends.group,gateSecurity.group,fleet.group,stations.group,christmasGifts.group,lifeStreet.group,lunchRack,deliveryPerson.group,thief.group,thiefShadow,flightXiaolin.group,thiefFlight.group);
   shadeAt(thiefFlight.group,DORM_CHARACTER_DEFS[1].x,ground(DORM_CHARACTER_DEFS[1].x,DORM_CHARACTER_DEFS[1].z)+.018,DORM_CHARACTER_DEFS[1].z,1.4,1.2);
   const mapCanvas=document.querySelector<HTMLCanvasElement>('#walk-map');
   const map=mapCanvas ? createWalkMap(mapCanvas,routes) : null;
   const feet=new T.Vector3(),previous=new T.Vector3(),facing=new T.Vector3(),right=new T.Vector3(),aimDirection=new T.Vector3();
   const eye=new T.Vector3(),pivot=new T.Vector3(),offset=new T.Vector3(),hit=new T.Vector3(),ray=new T.Ray();
-  let active=false, firstPerson=false, speed=0, jumpTime=0, wave=0, snowballThrowTime=0, shootAnimTime=0, shoulder=0, reset=true, behind=7;
+  let active=false, firstPerson=false, speed=0, jumpTime=0, wave=0, snowballThrowTime=0, shootAnimTime=0, shoulder=0, reset=true, behind=7, closeHold=false;
   let activity:Activity=null, kickTime=0, activeCatId:string|undefined, playerHeading=0, sceneTime=0, playerX=0, playerZ=0;
   let playerGesture:'none'|'reach'|'grab'|'punch'='none',playerGestureAt=0;
   /* Boarding / alighting choreography. While `anim` runs the walker is driven by
@@ -1018,11 +1020,20 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     // A bus on the open driveway has no wall to push the chase camera in;
     // gate pillars would otherwise clamp it straight through the vehicle.
     if(!onShuttle)for(const b of blockers) {
-      if(b.containsPoint(pivot)){safe=0;break;}
+      // 贴墙 / 檐下时 pivot 可能落进遮挡盒：跳过这一盒，而不是把 safe 归零——归零会让镜头
+      // 一帧内塌到人身上再弹回，贴着楼走就会反复「近身 ↔ 拉远」地闪。
+      if(b.containsPoint(pivot))continue;
       if(ray.intersectBox(b,hit)) safe=Math.min(safe,hit.distanceTo(pivot)-.2);
     }
     behind=reset||reduced||safe<behind?safe:T.MathUtils.damp(behind,safe,6,dt);
-    const close=firstPerson||behind<2.65;
+    // 近身阈值带回差：收进来按 2.65，退出去要等镜头拉过 3.15 才切回第三人称，
+    // 避免擦着墙角 / 柱子骑过去时视角在两三帧里来回跳。
+    const wantClose=firstPerson||behind<2.65;
+    const close=closeHold?firstPerson||behind<3.15:wantClose;
+    closeHold=close;
+    // 骑行时按「实际视角」切换车头显隐：贴墙自动收成第一人称的那段同样要藏掉整流罩，
+    // 否则会出现第一人称镜头里车头糊屏的老问题。
+    if(ride)vehicleFor(ride.kind).setView?.(close);
     const firstPersonOnFoot=firstPerson&&!ride;
     student.group.visible=!!ride||!close||firstPersonOnFoot;
     shadow.visible=!!ride||!close;
@@ -1078,7 +1089,7 @@ export function createWalkScene(routes:WalkingRoute[], blockers:T.Box3[], ground
     }
     demolition.aim(feet,aimDirection);
     dormGatling.aim(feet,aimDirection,eye,firstPerson);
-    const demolitionState=demolition.update(dt);
+    const demolitionState=demolition.update(dt,eye);
     const dormGatlingState=dormGatling.update(dt,time,eye);
     map?.update(x,z,heading);
     const snowballState=snowball.update(dt,time,feet,heading);

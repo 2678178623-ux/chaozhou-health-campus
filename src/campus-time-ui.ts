@@ -83,7 +83,9 @@ export function mountCampusTimeUI(experience: HTMLElement, engine: CampusTimeEng
 
   el.speeds.innerHTML = TIME_SPEEDS.map(v => `<button type="button" data-speed="${v}">${v}×</button>`).join('');
   let tab: 'schedule' | 'log' = 'schedule';
-  let collapsed = typeof window.matchMedia === 'function' ? window.matchMedia('(max-width:760px)').matches : false;
+  // 默认收起：展开态在桌面上会压住右侧工具条 / 小地图，在手机上会挡住半个屏幕；只在玩家手动展开后记住选择。
+  let collapsed = true;
+  try { if (localStorage.getItem('campus-time-expanded') === '1') collapsed = false; } catch { /* 隐私模式：保持默认收起 */ }
   let lastSig = '';
 
   function setCollapsed(value: boolean) {
@@ -96,7 +98,10 @@ export function mountCampusTimeUI(experience: HTMLElement, engine: CampusTimeEng
 
   const act = (fn: () => void) => { fn(); options.onChange(); render(true); };
 
-  el.fold.addEventListener('click', () => { setCollapsed(!collapsed); });
+  el.fold.addEventListener('click', () => {
+    setCollapsed(!collapsed);
+    try { localStorage.setItem('campus-time-expanded', collapsed ? '0' : '1'); } catch { /* 隐私模式：忽略 */ }
+  });
   el.pause.addEventListener('click', () => act(() => engine.togglePause()));
   el.speeds.addEventListener('click', event => {
     const btn = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-speed]');

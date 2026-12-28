@@ -33,6 +33,7 @@ import { createBadmintonMatch, type BadmintonMatchHandle } from './badminton-mat
 import { createKartMatch, type KartMatchHandle } from './kart-match';
 import type { VehicleKind } from './vehicles';
 import { INPUT_RESET_EVENT } from './runtime-guard';
+import { resolveQualityProfile } from './quality-tier';
 
 interface WorldCallbacks {
   select: (id: string) => void;
@@ -68,26 +69,34 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   const mobileQuery = matchMedia('(max-width: 760px)');
   let mobile = mobileQuery.matches;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  /** 画质档位：手机 / 普通办公本 / 独显桌面各一套渲染预算（见 quality-tier.ts，可用 ?quality= 覆盖）。 */
+  const quality = resolveQualityProfile();
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog('#eff1e8', 1800, 3300);
   // Campus-wide views contain centimetre-scale facade and paving layers.
   // Preserve their ordering when zooming from a single building to the full site.
-  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, logarithmicDepthBuffer: true, powerPreference: 'high-performance' });
-  /** 自适应分辨率：低端机 / 高并发设备持续掉帧时按档下调像素比，恢复流畅后再逐步回升。 */
+  const renderer = new THREE.WebGLRenderer({ antialias: quality.antialias, alpha: true, logarithmicDepthBuffer: quality.logarithmicDepthBuffer, powerPreference: 'high-performance' });
+  /** 自适应分辨率：持续掉帧时按档下调像素比，回升只回到当前档位的上限。 */
   let qualityScale = 1;
   let frameAvgMs = 16;
   let qualityCheckedAt = 0;
   let fastChecks = 0;
+  let slowStrikes = 0;
   const applyPixelRatio = () => {
-    // 桌面高 DPI 同样限 1.5：1080p/4K 下 DPR 2 的像素填充会成为主要瓶颈，
-    // 而 1–1.5 倍像素比对校园全景已足够清晰；快帧时 qualityScale 自动回升到 1。
-    const cap = Math.min(devicePixelRatio || 1, 1.5);
-    renderer.setPixelRatio(Math.max(1, Math.min(cap, cap * qualityScale)));
+    // 像素预算封顶：2560×1600 这类高分屏上 DPR 1.5 会把画布顶到约 410 万物理像素（再叠 4×MSAA），
+    // 现在按档位把物理像素总数压进 maxPixels（手机 120 万 / 普通电脑 220 万 / 独显 360 万）。
+    const dpr = Math.max(1, devicePixelRatio || 1);
+    const cssWidth = renderer.domElement.clientWidth || window.innerWidth || 1;
+    const cssHeight = renderer.domElement.clientHeight || window.innerHeight || 1;
+    const budgetCap = Math.sqrt(quality.maxPixels / Math.max(1, cssWidth * cssHeight));
+    const cap = Math.max(quality.minPixelRatio, Math.min(dpr, quality.maxPixelRatio, budgetCap));
+    const ratio = Math.max(quality.minPixelRatio, cap * qualityScale);
+    if (Math.abs(renderer.getPixelRatio() - ratio) > 0.01) renderer.setPixelRatio(ratio);
   };
   applyPixelRatio();
   renderer.setClearColor(0xeff1e8, 0);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = quality.shadowType === 'basic' ? THREE.BasicShadowMap : quality.shadowType === 'pcf' ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   // The shadow map is refreshed on alternate frames (see frame()), which keeps
   // people, traffic and shuttle shadows current while halving the shadow pass.
   renderer.shadowMap.autoUpdate = false;
@@ -118,9 +127,8 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   const sunlight = new THREE.DirectionalLight(0xfff6dd, 3.1);
   sunlight.position.set(-450, 750, 450);
   sunlight.castShadow = true;
-  // Start with the conservative map so slow devices never stall on load; the
-  // adaptive quality loop upgrades it once frames are comfortably fast.
-  sunlight.shadow.mapSize.set(mobile ? 1024 : 2048, mobile ? 1024 : 2048);
+  // 阴影贴图按画质档位起步（手机 1024 / 普通电脑 2048 / 独显 2048），只有高档桌面允许升到 4096 一次。
+  sunlight.shadow.mapSize.set(quality.shadowMapSize, quality.shadowMapSize);
   Object.assign(sunlight.shadow.camera, { left: -600, right: 600, top: 600, bottom: -600, near: 100, far: 2200 });
   // A large normalBias detached shadows from building feet and left visible gaps.
   sunlight.shadow.normalBias = .08;
@@ -128,15 +136,27 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   sunlight.target.position.set(-20, 0, -60);
   scene.add(sunlight, sunlight.target);
   const sunDir = new THREE.Vector3(-450, 750, 450).normalize();
-  /** Upgrade the shadow map only once the frame budget allows it. */
+  /** 4096 阴影只在高档桌面上、且整局没掉过帧时升一次；降下来后不再回升，避免 2048↔4096 反复重建贴图。 */
   let shadowHiRes = false;
+  let shadowHiResAllowed = quality.allowHiResShadow;
   const applyShadowQuality = () => {
-    const size = mobile ? (shadowHiRes ? 2048 : 1024) : (shadowHiRes ? 4096 : 2048);
+    const size = shadowHiRes && shadowHiResAllowed ? Math.min(4096, quality.shadowMapSize * 2) : quality.shadowMapSize;
     if (sunlight.shadow.mapSize.x === size) return;
     sunlight.shadow.mapSize.set(size, size);
     sunlight.shadow.map?.dispose();
     sunlight.shadow.map = null;
     shadowStale = true;
+  };
+  /** 统一降档出口：长帧 / 持续慢帧都走这里——先撤 4096 阴影并永久锁掉回升，再降像素比。 */
+  const downgradeQuality = () => {
+    if (shadowHiRes) { shadowHiRes = false; applyShadowQuality(); }
+    shadowHiResAllowed = false;
+    fastChecks = 0;
+    slowStrikes = 0;
+    if (qualityScale > quality.minQualityScale) {
+      qualityScale = Math.max(quality.minQualityScale, Math.round((qualityScale - .15) * 100) / 100);
+      applyPixelRatio();
+    }
   };
   await reportLoading(91, '正在搭建校园空间');
   const campus = createCampus(buildings);
@@ -159,6 +179,8 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   let wideFog = { near: 1800, far: 3300 };
   let displayHour = 12;
   let hourTween: { from: number; to: number; elapsed: number; duration: number } | null = null;
+  /** 上一次重绘阴影时用的太阳小时数：太阳挪动不足 sunShadowDelta 就不重画整张阴影贴图。 */
+  let lastShadowHour = -1;
   function applyLighting(hour: number) {
     displayHour = hour;
     const state = { ...environment, hour };
@@ -175,10 +197,15 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     wideFog = { near: palette.fogNear, far: palette.fogFar };
     renderer.setClearColor(palette.fog, 0);
     renderer.toneMappingExposure = palette.exposure;
-    shadowStale = true;
+    // 原先每次 applyLighting 都置位：1× 时间流速下每秒 2 次游戏分钟滴答，等于每秒整张重画两次阴影。
+    // 现在只有太阳真的挪过阈值（或相机/天气变化，见 updateShadowCamera / setEnvironment）才重绘。
+    if (Math.abs(hour - lastShadowHour) >= quality.sunShadowDelta) shadowStale = true;
   }
   function setEnvironment(next: EnvironmentState) {
+    const weatherChanged = environment.weather !== next.weather;
     environment = { ...next };
+    // 天气切换会改雾色 / 光照配色，阴影贴图跟着重画一次（时间滴答不会走到这里的分支）。
+    if (weatherChanged) shadowStale = true;
     // Preset buttons and viewpoint shots jump hours at once; ease the sun and
     // shadows over 0.7s instead of snapping the whole scene in a single frame.
     if (Math.abs(next.hour - displayHour) > 0.6 && !reducedMotion) {
@@ -236,6 +263,29 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   // 教室内的跟随镜头遮挡：墙体与吊顶，避免第三人称镜头穿出教室或越过吊顶。
   for (const [minX, minY, minZ, maxX, maxY, maxZ] of teachingCameraBlockers()) {
     obstacles.push(new THREE.Box3(new THREE.Vector3(minX, minY, minZ), new THREE.Vector3(maxX, maxY, maxZ)));
+  }
+  // 室外跟随 / 骑行镜头的遮挡：图书馆、教学楼、行政楼、宿舍、食堂、体育馆、培训中心等
+  // 实体校舍的「墙体轮廓」。此前这里只有室内隔墙，第三人称骑行贴着楼拐弯时镜头会直接
+  // 穿进楼体里看到内墙和空洞，现在相机会在墙前收近。
+  // 轮廓取建筑数据里的宽 / 深（rotation 为 ±90° 时宽深对调），不用 setFromObject 的包
+  // 围盒——后者含 1~4 m 挑檐，会把贴墙站立的 pivot 判成「在盒内」而跳过遮挡；
+  // 高度仍取模型包围盒。牌楼校门、运动场看台、露天球场是镂空 / 可进入结构，不参与。
+  const solidCameraKinds = new Set(['library', 'courtyard', 'slab', 'canteen', 'hall']);
+  for (const building of buildings) {
+    if (!solidCameraKinds.has(building.kind)) continue;
+    const model = campus.buildingObjects.get(building.id);
+    if (!model) continue;
+    const bounds = new THREE.Box3().setFromObject(model);
+    if (bounds.isEmpty()) continue;
+    const quarterTurn = Math.abs(Math.abs(building.rotation ?? 0) - Math.PI / 2) < .01;
+    const halfX = (quarterTurn ? building.depth : building.width) / 2;
+    const halfZ = (quarterTurn ? building.width : building.depth) / 2;
+    const [cx, , cz] = building.position;
+    if (!(halfX > 0 && halfZ > 0)) continue;
+    obstacles.push(new THREE.Box3(
+      new THREE.Vector3(cx - halfX, bounds.min.y, cz - halfZ),
+      new THREE.Vector3(cx + halfX, bounds.max.y, cz + halfZ),
+    ));
   }
   const hill = campus.group.getObjectByName('central-elevated-park')!;
   const groundRay = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3(0,-1,0));
@@ -556,6 +606,8 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     // One full-page canvas gives the sky a continuous background beneath the UI.
     // The campus itself keeps its dedicated viewport clear of the directory.
     renderer.setSize(Math.max(1,pageBounds.width), Math.max(1,pageBounds.height));
+    // 画布 CSS 尺寸变了，像素预算（maxPixels）要跟着重新算一遍。
+    applyPixelRatio();
     renderer.domElement.style.position = 'absolute';
     renderer.domElement.style.left = `${pageBounds.left-bounds.left}px`;
     renderer.domElement.style.top = `${pageBounds.top-bounds.top}px`;
@@ -735,9 +787,17 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
    * 这类结构件只有几十个，保留绘制对 draw call 影响可忽略。
    */
   const STRUCTURAL_GROUP = /platform|terrace|deck|guardhouse|checkpoint|flag-raising|bridge|grandstand|stand-|stadium-details|gate-security/i;
+  /**
+   * 会随玩家 / NPC 移动的动态角色与座驾：候选列表只在启动时扫一次、记下当时的
+   * 世界中心；角色走远后（相机离开记录点 200 单位保护圈）这些网格会被亚像素规则
+   * 误判成「远处小装饰」整块隐藏——校服学生第三人称只剩两条裤腿、吉祥物身体凭空消失
+   * 都是这个原因。动态对象不进候选，本来也只需为静态远景装饰服务。
+   */
+  const DYNAMIC_ACTOR = /^(student-player|flight-student-|lunch-delivery-npc|lunch-thief|campus-friends|electric-scooter|bicycle|campus-car|campus-cats|campus-crowd|campus-snowball-fight|stadium-100m-sprint|dorm-gatling-fight)/i;
   function collectTinyCandidates() {
     const consider = (root: THREE.Object3D) => {
       const visit = (object: THREE.Object3D, inShuttle: boolean, inStructure: boolean) => {
+        if (DYNAMIC_ACTOR.test(object.name)) return;
         const shuttle = inShuttle || /campus-shuttle/i.test(object.name);
         const structure = inStructure || STRUCTURAL_GROUP.test(object.name);
         const mesh = object as THREE.Mesh;
@@ -819,7 +879,6 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   const worldUp = new THREE.Vector3(0, 1, 0);
   const shadowFocus = new THREE.Vector3();
   let shadowHalf = 600;
-  let lastShadowHour = -1;
   function updateShadowCamera() {
     const distance = camera.position.distanceTo(controls.target);
     const half = THREE.MathUtils.clamp(distance * 0.55, 235, 690);
@@ -850,34 +909,29 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     const delta = THREE.MathUtils.clamp(rawIntervalMs / 1000, 0, .1);
     lastFrame = now;
     if (document.hidden || suspended) return;
-    // 帧耗时指数平滑 + 2 秒滞回调节：避免偶发尖峰触发降级，也不在恢复后立刻反复抖动。
+    // 帧耗时指数平滑 + 长帧即刻降档：浏览器判「页面无响应」前先自己把画质降下来。
     if (Number.isFinite(rawIntervalMs) && rawIntervalMs > 0) {
       const interval = Math.min(250, rawIntervalMs);
       if (interval < 120) frameAvgMs = frameAvgMs * 0.9 + interval * 0.1;
-      if (now - qualityCheckedAt > 2000) {
+      // 单帧超过 spikeMs 记一次「卡顿」；连着三次、或一帧超过 3 倍阈值（肉眼可见的定格），立刻降档不等 1.5 秒采样。
+      if (rawIntervalMs >= quality.spikeMs) slowStrikes++;
+      if (rawIntervalMs >= quality.spikeMs * 3 || slowStrikes >= 3) downgradeQuality();
+      if (now - qualityCheckedAt > 1500) {
         qualityCheckedAt = now;
-        const slowLimit = mobile ? 34 : 42;
-        const fastLimit = mobile ? 20 : 24;
-        const minScale = mobile ? 0.6 : 0.7;
-        if (frameAvgMs > slowLimit) {
-          if (shadowHiRes) { shadowHiRes = false; applyShadowQuality(); }
-          if (qualityScale > minScale) {
-            qualityScale = Math.max(minScale, Math.round((qualityScale - 0.15) * 100) / 100);
-            applyPixelRatio();
-          }
-          fastChecks = 0;
-        } else if (frameAvgMs < fastLimit) {
+        if (frameAvgMs > quality.slowFrameMs) {
+          downgradeQuality();
+        } else if (frameAvgMs < quality.fastFrameMs) {
           fastChecks++;
-          if (fastChecks >= 2) {
+          if (fastChecks >= 3) {
+            fastChecks = 0;
+            // 回升幅度（+0.08）小于下降幅度（-0.15），且阴影 4096 只有在从没掉过帧的高档桌面上才允许升一次。
             if (qualityScale < 1) {
-              qualityScale = Math.min(1, Math.round((qualityScale + 0.1) * 100) / 100);
+              qualityScale = Math.min(1, Math.round((qualityScale + 0.08) * 100) / 100);
               applyPixelRatio();
-            }
-            if (!shadowHiRes && qualityScale >= 1) {
+            } else if (shadowHiResAllowed && !shadowHiRes) {
               shadowHiRes = true;
               applyShadowQuality();
             }
-            fastChecks = 0;
           }
         } else fastChecks = 0;
       }
@@ -974,12 +1028,11 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     cullDistantDetails(camera.position);
     cullTinyOverviewDetails();
     updateShadowCamera();
-    // Static scenes reuse the shadow map on alternate frames; while time is
-    // flowing or the slider is dragged, refresh every frame so shadows track
-    // the sun smoothly instead of stepping once a game minute.
+    // Static scenes reuse the shadow map for several frames; only when the sun has moved
+    // past sunShadowDelta (or camera / weather changed) is the whole map redrawn.
     frameStamp++;
-    const sunMoved = Math.abs(displayHour - lastShadowHour) > 1e-5;
-    if (shadowStale || sunMoved || (frameStamp & 1) === 0) {
+    const sunMoved = Math.abs(displayHour - lastShadowHour) >= quality.sunShadowDelta;
+    if (shadowStale || sunMoved || frameStamp % quality.shadowIntervalFrames === 0) {
       renderer.shadowMap.needsUpdate = true;
       shadowStale = false;
       lastShadowHour = displayHour;
@@ -1013,10 +1066,25 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     get frameAvgMs() { return frameAvgMs; },
     get tinyHidden() { return tinyHidden.size; },
     get tinyCandidates() { return tinyOverviewCandidates.length; },
+    /** 当前画质档位与实时渲染参数（排查卡顿：__walkDebug.quality 一眼看出实际像素比 / 阴影边长）。 */
+    get quality() {
+      return {
+        tier: quality.tier, pixelRatio: renderer.getPixelRatio(), qualityScale, frameAvgMs: +frameAvgMs.toFixed(1),
+        shadowMapSize: sunlight.shadow.mapSize.x, shadowHiRes, shadowHiResAllowed,
+        canvas: [renderer.domElement.width, renderer.domElement.height],
+      };
+    },
+    /** 运行期手动改档：__walkDebug.setQuality('low' | 'medium' | 'high')，同时写入 localStorage 方便刷新后保留。 */
+    setQuality(tier: 'low' | 'medium' | 'high') {
+      try { localStorage.setItem('campus-quality', tier); } catch { /* 隐私模式忽略 */ }
+      return `已保存为 ${tier}，刷新页面后生效`;
+    },
   };
 
   return {
     ready:prepareMaterials,
+    /** 当前画质档位与实时渲染参数（排查卡顿：tier / pixelRatio / shadowMapSize）。 */
+    get quality(){return {tier:quality.tier,pixelRatio:renderer.getPixelRatio(),qualityScale,shadowMapSize:sunlight.shadow.mapSize.x};},
     pose, setPose, overview, setEnvironment, setSunHour, setFreeMode,
     /** 季节切换时轻微改变天空 / 地面 / 雾与日照强度，不改动昼夜曲线。 */
     setSeasonTone(tone?:SeasonTone){ seasonTone=tone; setEnvironment(environment); },

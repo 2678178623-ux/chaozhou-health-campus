@@ -517,6 +517,32 @@ export function createImportedMascot(id: MascotId, name?: string): ImportedMasco
   group.userData.bodyMesh = mesh;
   head.userData.helmetScale = spec.gear.helmetScale;
   head.userData.helmetY = spec.gear.helmetY;
+  /* 头盔贴合：用蒙皮权重挑出 head 主导的顶点，量出头部包围盒（相对 head 骨骼原点）。
+     各 GLB 角色的头大小 / 高低并不一样，按固定倍数硬套头盔会让壳悬在头顶像飞碟；
+     骑行时（mascot-riding）按这组尺寸把头盔扣到头上。 */
+  {
+    const position = geometry.getAttribute('position');
+    const skinIndex = geometry.getAttribute('skinIndex');
+    const skinWeight = geometry.getAttribute('skinWeight');
+    let minX = Infinity, minY = Infinity, minZ = Infinity, maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+    if (position && skinIndex && skinWeight) {
+      for (let i = 0; i < position.count; i++) {
+        let w = 0;
+        for (let k = 0; k < 4; k++) if (skinIndex.getComponent(i, k) === BONE_HEAD) w += skinWeight.getComponent(i, k);
+        if (w < .6) continue;
+        const px = position.getX(i), py = position.getY(i), pz = position.getZ(i);
+        if (px < minX) minX = px; if (px > maxX) maxX = px;
+        if (py < minY) minY = py; if (py > maxY) maxY = py;
+        if (pz < minZ) minZ = pz; if (pz > maxZ) maxZ = pz;
+      }
+    }
+    if (minX < maxX && minY < maxY && minZ < maxZ) {
+      head.userData.helmetFit = {
+        cx: (minX + maxX) / 2 - head.position.x, cy: (minY + maxY) / 2 - head.position.y, cz: (minZ + maxZ) / 2 - head.position.z,
+        rx: (maxX - minX) / 2, ry: (maxY - minY) / 2, rz: (maxZ - minZ) / 2,
+      };
+    }
+  }
   head.userData.winterGear = {
     capScale: spec.gear.capScale, capY: spec.gear.capY,
     scarfScale: spec.gear.scarfScale, scarfY: spec.gear.scarfY,

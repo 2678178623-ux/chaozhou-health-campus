@@ -147,9 +147,18 @@ export function createMascotRider(root: T.Group, helmet: T.Group, reduced: boole
       const head = root.getObjectByName('head');
       if (head) {
         head.add(helmet);
-        const fit = head.userData.helmetScale as number | undefined;
-        helmet.scale.setScalar(fit ?? 1);
-        helmet.position.y = (head.userData.helmetY as number | undefined) ?? 0;
+        const fit = head.userData.helmetFit as { cx: number; cy: number; cz: number; rx: number; ry: number; rz: number } | undefined;
+        if (fit) {
+          // 头盔几何是半径 .46 的球壳：球心在本地 (0,.065,-.035)，帽沿环在 y=.135、内缘半径 x≈.448 / z≈.4035。
+          // 按头部实测椭球缩放定位：帽沿内缘刚好贴住头部最宽处，壳顶比头顶高 8%，不再悬空像飞碟。
+          const kx = fit.rx / .448, ky = fit.ry / .418, kz = fit.rz / .4035;
+          helmet.scale.set(kx, ky, kz);
+          helmet.position.set(fit.cx, fit.cy - .065 * ky, fit.cz + .035 * kz);
+        } else {
+          const fitScale = head.userData.helmetScale as number | undefined;
+          helmet.scale.setScalar(fitScale ?? 1);
+          helmet.position.y = (head.userData.helmetY as number | undefined) ?? 0;
+        }
       }
     }
 

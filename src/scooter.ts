@@ -148,7 +148,11 @@ function bodywork(body:Part) {
   for(const [w,h] of [[.078,.025],[.025,.078]])body.box(cream,[0,1.213,1.068],[w,h,.01]);
 }
 
-function frontAssembly(fork:Part) {
+/**
+ * fork  = 车架 / 前叉 / 挡泥板 / 车把 / 把套 / 刹车拉杆（第一人称骑车时仍可见）；
+ * cowl  = 车头整流罩、仪表、大灯外壳、后视镜（离第一人称相机只有半个车身，会挡住画面，骑车视角下隐藏）。
+ */
+function frontAssembly(fork:Part,cowl:Part) {
   // Local Z is relative to the steering axis through the grip centres.
   const axle=.99-steeringAxis;
   for(const s of sides){
@@ -160,8 +164,8 @@ function frontAssembly(fork:Part) {
   const fender=new T.TorusGeometry(.368,.039,8,24,pi*.79);
   fender.rotateZ(pi*.105).rotateY(pi/2).scale(2.83,1,1).translate(0,.36,axle);
   fork.add(fender,mint);
-  fork.box(jade,[0,1.496,0],[.147,.197,.143],.045);
-  fork.shell(mint,[[1.466,.105,-.059,.075],[1.541,.21,-.107,.142],
+  cowl.box(jade,[0,1.496,0],[.147,.197,.143],.045);
+  cowl.shell(mint,[[1.466,.105,-.059,.075],[1.541,.21,-.107,.142],
     [1.64,.314,-.119,.186],[1.704,.286,-.102,.193],[1.781,.175,-.046,.147]],.83);
   for(const s of sides){
     fork.pipe(chrome,.034,[[s*.169,1.616,.034],[s*.311,1.65,.015],[s*.403,1.65,0]]);
@@ -169,15 +173,15 @@ function frontAssembly(fork:Part) {
       fork.add(new T.CylinderGeometry(r,r,len,12).rotateZ(pi/2).translate(s*x,1.65,0),c);
     fork.pipe(chrome,.011,[[s*.321,1.665,.032],[s*.361,1.659,.103],[s*.538,1.638,.092]]);
     fork.oval(chrome,[s*.538,1.638,.092],[.018,.018,.018]);
-    fork.pipe(steel,.014,[[s*.321,1.668,.022],[s*.341,1.782,.026],[s*.475,1.921,.052]]);
-    fork.oval(ink,[s*.509,1.965,.057],[.119,.091,.044],s*.32);
-    fork.oval('#abd7de',[s*.498,1.967,.028],[.107,.077,.021],s*.32);
-    fork.oval(gold,[s*.251,1.637,.102],[.048,.043,.042]);
+    cowl.pipe(steel,.014,[[s*.321,1.668,.022],[s*.341,1.782,.026],[s*.475,1.921,.052]]);
+    cowl.oval(ink,[s*.509,1.965,.057],[.119,.091,.044],s*.32);
+    cowl.oval('#abd7de',[s*.498,1.967,.028],[.107,.077,.021],s*.32);
+    cowl.oval(gold,[s*.251,1.637,.102],[.048,.043,.042]);
   }
-  fork.oval(chrome,[0,1.662,.173],[.185,.163,.106]);
-  fork.oval(ink,[0,1.662,.212],[.168,.146,.085]);
-  fork.box(ink,[0,1.707,-.095],[.293,.134,.069],.03,-.74);
-  for(let i=0;i<5;i++)fork.box('#8bffc0',[-.084+.036*i,1.739,-.134],[.021,.034,.009],0,-.74);
+  cowl.oval(chrome,[0,1.662,.173],[.185,.163,.106]);
+  cowl.oval(ink,[0,1.662,.212],[.168,.146,.085]);
+  cowl.box(ink,[0,1.707,-.095],[.293,.134,.069],.03,-.74);
+  for(let i=0;i<5;i++)cowl.box('#8bffc0',[-.084+.036*i,1.739,-.134],[.021,.034,.009],0,-.74);
 }
 
 function campusPlate() {
@@ -211,10 +215,11 @@ export function createScooter(reducedMotion:boolean) {
   group.add(steering);
   const enamel=new T.MeshStandardMaterial({vertexColors:true,roughness:.43,metalness:.12});
   const tyre=new T.MeshStandardMaterial({vertexColors:true,roughness:.73});
-  const body=new Part(), fork=new Part();
-  bodywork(body);frontAssembly(fork);
+  const body=new Part(), fork=new Part(), cowl=new Part();
+  bodywork(body);frontAssembly(fork,cowl);
   body.mesh(group,'scooter-body',enamel);
   fork.mesh(steering,'scooter-fork',enamel);
+  const cowlMesh=cowl.mesh(steering,'scooter-cowl',enamel);
   const rear=wheelParts().mesh(group,'scooter-rear-wheel',tyre);
   rear.position.set(0,radius,-.79);
   const front=rear.clone();
@@ -239,7 +244,13 @@ export function createScooter(reducedMotion:boolean) {
     tail.material.color.setRGB(braking?1:.51+dark*.21,braking?.12:.008,braking?.031:.014);
   }
   update(0,0,false,0);
-  return {group,update,dispose(){
+  return {group,update,setView(firstPerson:boolean){
+    if(disposed)return;
+    // 第一人称骑车：整流罩 / 仪表 / 后视镜 / 大灯外壳离相机太近，会占掉小半屏甚至被近裁剪面切开，隐藏它们；
+    // 车把、把套与手部保留（与步行第一人称「看到自己双手」一致）。
+    cowlMesh.visible=!firstPerson;
+    head.visible=!firstPerson;
+  },dispose(){
     if(disposed)return;
     disposed=true;
     group.removeFromParent();
