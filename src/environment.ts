@@ -122,7 +122,7 @@ function sampleColor(key: typeof colorKeys[number], hour: number) {
 }
 
 /** Visual time of day rather than an astronomical/location simulation. */
-export function environmentPalette(state: EnvironmentState, mobile = false) {
+function computeEnvironmentPalette(state: EnvironmentState, mobile: boolean) {
   const hour = normalizeHour(state.hour);
   const { ambient: baseAmbient, sunlight: baseSunlight, exposure, lampStrength } = samplers.scalar;
   const lamp = lampStrength(hour);
@@ -172,11 +172,28 @@ export function environmentPalette(state: EnvironmentState, mobile = false) {
   };
 }
 
+type Palette = ReturnType<typeof computeEnvironmentPalette>;
+let paletteMemo: { key: string; value: Palette } | null = null;
+
+/** environmentPalette 一次要插值 6 组颜色并新建十多个 THREE.Color；拖时间条 / 切天气时
+ *  每次 input、每次阴影提交、以及各个子系统都会调用它，同一状态会重复算好几遍。
+ *  这里按「小时 + 天气 + 画质标记 + 季节染色」缓存上一次结果（返回值只读，调用方不修改）。 */
+export function environmentPalette(state: EnvironmentState, mobile = false): Palette {
+  const tone = state.seasonTone;
+  const key = `${state.hour}|${state.weather}|${mobile ? 1 : 0}|${tone ? `${tone.sky}|${tone.ground}|${tone.fog}|${tone.sun}|${tone.strength}|${tone.sunlight}` : ''}`;
+  if (paletteMemo && paletteMemo.key === key) return paletteMemo.value;
+  const value = computeEnvironmentPalette(state, mobile);
+  paletteMemo = { key, value };
+  return value;
+}
+
 /** Two world-space volumes in one draw. Wrapping them around the viewer keeps
  * flakes close both on foot and above the campus. The outer shell fades to
  * zero before wrapping, so turning and flying don't regenerate the flakes. */
 function createSnow(mobile: boolean, reducedMotion: boolean, random: () => number) {
-  const count = reducedMotion ? 3800 : mobile ? 10500 : 18400;
+  // 雪片数量：全屏点精灵叠加（最大 15px）在弱显卡上每帧要画几百万半透明像素，切到「下雪」直接掉帧；
+  // 降到 1 万片仍能铺满镜头前后两层，视觉密度几乎不变。
+  const count = reducedMotion ? 3200 : mobile ? 6000 : 10000;
   const geometry = new THREE.BufferGeometry();
   const positions = new Float32Array(3 * count);
   const seeds = new Float32Array(3 * count);

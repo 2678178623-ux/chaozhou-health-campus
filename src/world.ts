@@ -33,7 +33,8 @@ import { createBadmintonMatch, type BadmintonMatchHandle } from './badminton-mat
 import { createKartMatch, type KartMatchHandle } from './kart-match';
 import type { VehicleKind } from './vehicles';
 import { INPUT_RESET_EVENT } from './runtime-guard';
-import { resolveQualityProfile } from './quality-tier';
+import { classifyGpu, detectRendererName, markGpuUnstable, resolveQualityProfile } from './quality-tier';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 interface WorldCallbacks {
   select: (id: string) => void;
@@ -63,6 +64,69 @@ function nextPaint(): Promise<void> {
   });
 }
 
+/** 摆渡车「静态零件按材质合并」：每辆车原本是 230+ 个独立小网格（车身盒体 80+、轮辐 40、螺母 40、
+ *  轮胎/轮毂 24…），4 辆就是 900+ 次 draw call，主渲染与每次阴影重绘都要跟着画一遍，
+ *  是全景帧耗时最大的单一来源（实测 4655 次绘制里约 930 次来自摆渡车队）。
+ *  这里在搭建完成后把每辆车里「不会动、同材质」的车身 / 司机乘客网格各合成 1 个网格；
+ *  会动的门扇、踏步、方向节、车轮、车牌、接触阴影与命名部件一律保持原样（合并后外形、
+ *  碰撞与点击拾取完全一致），轮辐 / 螺母之外的细小车轮件同时关掉投影。返回被合并掉的网格数。 */
+function slimShuttleFleet(root: THREE.Object3D): number {
+  const fleet = root.getObjectByName('campus-shuttle-fleet');
+  if (!fleet) return 0;
+  let removed = 0;
+  const mergeStatic = (owner: THREE.Object3D) => {
+    owner.updateWorldMatrix(true, true);
+    const buckets = new Map<THREE.Material, THREE.Mesh[]>();
+    for (const child of owner.children) {
+      if (!(child instanceof THREE.Mesh) || (child as THREE.InstancedMesh).isInstancedMesh) continue;
+      const material = child.material as THREE.Material;
+      if (Array.isArray(material) || !material || material.transparent || child.name) continue;
+      if ((material as THREE.MeshStandardMaterial).vertexColors) continue;
+      const list = buckets.get(material) ?? [];
+      list.push(child); buckets.set(material, list);
+    }
+    if (!buckets.size) return;
+    const inverse = new THREE.Matrix4().copy(owner.matrixWorld).invert();
+    const matrix = new THREE.Matrix4();
+    let index = 0;
+    for (const [material, meshes] of buckets) {
+      if (meshes.length < 2) continue;
+      const parts: THREE.BufferGeometry[] = [];
+      let castShadow = false;
+      for (const mesh of meshes) {
+        let geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
+        matrix.multiplyMatrices(inverse, mesh.matrixWorld);
+        geometry.applyMatrix4(matrix);
+        for (const name of Object.keys(geometry.attributes)) if (!['position', 'normal', 'uv'].includes(name)) geometry.deleteAttribute(name);
+        if (!geometry.attributes.normal || !geometry.attributes.position) { geometry.dispose(); geometry = null as unknown as THREE.BufferGeometry; break; }
+        if (!geometry.attributes.uv) geometry.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count * 2), 2));
+        parts.push(geometry);
+        castShadow ||= mesh.castShadow;
+      }
+      const merged = parts.length === meshes.length ? mergeGeometries(parts, false) : null;
+      parts.forEach(part => part.dispose());
+      if (!merged) continue;
+      const combined = new THREE.Mesh(merged, material);
+      combined.name = `shuttle-merged-part-${index++}`;
+      combined.castShadow = castShadow;
+      combined.receiveShadow = true;
+      owner.add(combined);
+      for (const mesh of meshes) owner.remove(mesh);
+      removed += meshes.length - 1;
+    }
+  };
+  for (const unit of fleet.children) {
+    mergeStatic(unit);
+    // 司机与两名乘客是静态的 seatedStudent 小组（无名 Group）：各自按材质并成几块。
+    for (const child of unit.children) if (!(child instanceof THREE.Mesh) && !child.name && child.children.length) mergeStatic(child);
+    // 车轮细件（轮辐/螺母/胎壁/轮辋/轮毂/中心标）投影在远近视图里都看不见，只留轮胎投影。
+    unit.traverse(object => {
+      if ((object as THREE.Mesh).isMesh && /^shuttle-wheel-/i.test(object.name) && !/tyre$/i.test(object.name)) object.castShadow = false;
+    });
+  }
+  return removed;
+}
+
 export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, playerCharacter: PlayerCharacterId = studentCharacterId) {
   const reportLoading = (progress: number, stage: string) => {
     callbacks.loading?.(progress, stage);
@@ -71,8 +135,13 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   const mobileQuery = matchMedia('(max-width: 760px)');
   let mobile = mobileQuery.matches;
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  /** 画质档位：手机 / 普通办公本 / 独显桌面各一套渲染预算（见 quality-tier.ts，可用 ?quality= 覆盖）。 */
-  const quality = resolveQualityProfile();
+  /** 画质档位：手机 / 普通办公本 / 独显桌面各一套渲染预算（见 quality-tier.ts，可用 ?quality= 覆盖）。
+   *  先探一次实际 WebGL 显卡：双显卡笔记本的浏览器常常默认跑在核显（如 AMD Radeon 610M）上，
+   *  只看 CPU 核数 + 内存会误判成高档，3.6M 像素 + PCFSoft 阴影在核显上直接卡成 PPT 并触发
+   *  显卡驱动复位（WebGL 上下文丢失 → 白屏 + 页面无响应）。 */
+  const rendererName = detectRendererName();
+  const gpuKind = classifyGpu(rendererName);
+  const quality = resolveQualityProfile(null, rendererName);
   const scene = new THREE.Scene();
   scene.fog = new THREE.Fog('#eff1e8', 1800, 3300);
   // Campus-wide views contain centimetre-scale facade and paving layers.
@@ -141,15 +210,19 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   /** 4096 阴影只在高档桌面上、且整局没掉过帧时升一次；降下来后不再回升，避免 2048↔4096 反复重建贴图。 */
   let shadowHiRes = false;
   let shadowHiResAllowed = quality.allowHiResShadow;
+  /** 阴影贴图边长缩放：像素比已降到下限仍在掉帧时再砍一半（2048→1024 / 1024→512）。 */
+  let shadowScale = 1;
   const applyShadowQuality = () => {
-    const size = shadowHiRes && shadowHiResAllowed ? Math.min(4096, quality.shadowMapSize * 2) : quality.shadowMapSize;
+    const base = shadowHiRes && shadowHiResAllowed ? Math.min(4096, quality.shadowMapSize * 2) : quality.shadowMapSize;
+    const size = Math.max(512, Math.round(base * shadowScale));
     if (sunlight.shadow.mapSize.x === size) return;
     sunlight.shadow.mapSize.set(size, size);
     sunlight.shadow.map?.dispose();
     sunlight.shadow.map = null;
     shadowStale = true;
   };
-  /** 统一降档出口：长帧 / 持续慢帧都走这里——先撤 4096 阴影并永久锁掉回升，再降像素比。 */
+  /** 统一降档出口：长帧 / 持续慢帧都走这里——先撤 4096 阴影并永久锁掉回升，再降像素比，
+   *  像素比到底后继续砍阴影贴图边长，保证慢机器最终能降到跑得动的档位。 */
   const downgradeQuality = () => {
     if (shadowHiRes) { shadowHiRes = false; applyShadowQuality(); }
     shadowHiResAllowed = false;
@@ -158,7 +231,20 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     if (qualityScale > quality.minQualityScale) {
       qualityScale = Math.max(quality.minQualityScale, Math.round((qualityScale - .15) * 100) / 100);
       applyPixelRatio();
+    } else if (shadowScale > .5) {
+      shadowScale = .5;
+      applyShadowQuality();
     }
+  };
+  /** WebGL 上下文刚恢复：直接压到最低渲染预算，避免同一台机器反复丢上下文（白屏 → 退航拍）。 */
+  const stabilizeAfterContextLoss = () => {
+    shadowHiRes = false;
+    shadowHiResAllowed = false;
+    fastChecks = 0;
+    slowStrikes = 0;
+    qualityScale = quality.minQualityScale;
+    if (shadowScale > .5) { shadowScale = .5; applyShadowQuality(); }
+    applyPixelRatio();
   };
   await reportLoading(91, '正在搭建校园空间');
   const campus = createCampus(buildings);
@@ -187,19 +273,27 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
   let lastShadowRefreshAt = -1e9;
   /** 两次「太阳 / 环境变化」触发的阴影重绘之间至少间隔的毫秒数（约 8 次/秒）。 */
   const SHADOW_REFRESH_MIN_MS = 120;
-  /** 上一次实际应用的「量化太阳小时」（见 applyLighting）。 */
+  /** 上一次请求的「量化太阳小时」（把太阳 / 环境色量化到 sunShadowDelta 的整数倍，见 applyLighting）。 */
   let litStep = Number.NaN;
+  /** 上一次真正提交给显卡的量化小时（灯光与阴影永远在同一次提交里一起更新）。 */
+  let appliedStep = Number.NaN;
   function applyLighting(hour: number, force = false) {
     displayHour = hour;
     // 太阳与阴影必须同进同退：早期版本里方向光逐帧转动、阴影贴图隔几帧（或隔一个 sunShadowDelta）
     // 才重画，两次重绘之间「光已经转了、影子还是旧的」，明暗交界线来回跳，建筑与人物阴影都一闪一闪。
-    // 现在把太阳 / 环境色量化到 sunShadowDelta 的整数倍，同一个台阶内灯光与阴影完全不动，
-    // 跨过台阶时两者在同一次重绘里一起更新；拖时间条时台阶连续推进，再配合下面的时间节流也不会卡。
+    // 现在把太阳 / 环境色量化到 sunShadowDelta 的整数倍，并且「只登记目标台阶、不立刻改灯」——
+    // 等 frame() 真正要重画阴影贴图的那一刻才由 commitLighting() 一起提交灯光与朝向，
+    // 拖时间条跨过很多个台阶时中间态不会先落到灯光上，既不闪光也少做无用功。
     const step = quality.sunShadowDelta;
     const stepped = Math.round(hour / step) * step;
     if (!force && stepped === litStep) return;
     litStep = stepped;
-    const state = { ...environment, hour: stepped };
+    shadowStale = true;
+  }
+  function commitLighting() {
+    if (appliedStep === litStep) return;
+    appliedStep = litStep;
+    const state = { ...environment, hour: litStep };
     const palette = environmentPalette(seasonTone ? { ...state, seasonTone } : state, mobile);
     nightLight = palette.lampStrength;
     hemi.color.set(palette.sky);
@@ -213,14 +307,12 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     wideFog = { near: palette.fogNear, far: palette.fogFar };
     renderer.setClearColor(palette.fog, 0);
     renderer.toneMappingExposure = palette.exposure;
-    // 灯光与太阳方向每跨一个量化台阶才变一次：阴影贴图必须跟着重画（两者永远同进同退）。
-    shadowStale = true;
   }
   function setEnvironment(next: EnvironmentState) {
     const weatherChanged = environment.weather !== next.weather;
     environment = { ...next };
     // 天气切换会改雾色 / 光照配色，阴影贴图跟着重画一次（时间滴答不会走到这里的分支）。
-    if (weatherChanged) { shadowStale = true; litStep = Number.NaN; }
+    if (weatherChanged) { shadowStale = true; litStep = Number.NaN; appliedStep = Number.NaN; }
     // Preset buttons and viewpoint shots jump hours at once; ease the sun and
     // shadows over 0.7s instead of snapping the whole scene in a single frame.
     if (Math.abs(next.hour - displayHour) > 0.6 && !reducedMotion) {
@@ -391,6 +483,8 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     (origin,direction,weapon,maxDistance)=>crowd.probeWeapon(origin,direction,weapon,maxDistance)?.distance ?? null,
     crowd);
   scene.add(life.group);
+  // 摆渡车队静态零件按材质合并（4 辆车 900+ 网格 → 每车十来个车身块），主渲染与阴影重绘都省下大量 draw call。
+  const mergedShuttleParts = slimShuttleFleet(life.group);
   await reportLoading(95, '正在迎接校园伙伴');
   // 图书馆一层室内（中庭 / 安静自习区 / 休闲阅览区 / 入口通道）：独立于校区建筑组，常亮。
   const libraryInterior=createLibraryInterior();
@@ -586,12 +680,16 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     controls.update();
   }, { signal: abort.signal });
   renderer.domElement.addEventListener('webglcontextlost', event => {
-    event.preventDefault(); suspended = true; callbacks.contextLost();
+    event.preventDefault(); suspended = true;
+    // 记住「这台机器丢过上下文」：下次打开自动少给一档渲染预算（14 天内有效），
+    // 避免每次进来都在同一处再次显卡复位 → 白屏 → 退回航拍。
+    markGpuUnstable();
+    callbacks.contextLost();
   }, { signal: abort.signal });
   renderer.domElement.addEventListener('webglcontextrestored', () => {
-    // 上下文回来以后先把画质降一档：上下文丢失多半是显存 / GPU 吃紧（连续重帧、特效堆叠），
+    // 上下文回来以后直接把渲染预算压到最低（像素比 + 阴影贴图边长），
     // 恢复后如果还按原档位跑很快会再次丢失。
-    downgradeQuality();
+    stabilizeAfterContextLoss();
     suspended = false; shadowStale = true; lastFrame = performance.now();
     callbacks.contextRestored?.();
   }, { signal: abort.signal });
@@ -605,7 +703,7 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
       mobile = mobileQuery.matches;
       portraitOverview = nextPortrait;
       // Recompute fog for the farther portrait overview without losing time/weather.
-      litStep = Number.NaN;
+      litStep = Number.NaN; appliedStep = Number.NaN;
       setEnvironment(environment);
       camera.fov = freeView.mode === 'walk' ? (life.firstPerson?65:58) : freeView.mode === 'fly' ? 55 : mobile ? 43 : 39;
       applyPixelRatio();
@@ -733,26 +831,20 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     libraryInterior.group, gymInterior.group, teachingInterior.group,
     ...sloganSigns.map(sign => sign.group),
   ];
-  const materialTasks = precompileTargets.map(group => precompileGroup(group));
   await reportLoading(97.1, '正在预热光影');
   let compiledGroups = 0;
   let materialError: unknown;
-  // 多组着色器可能同时编译完成；逐组排队上报连续小数进度并各让出一帧，
-  // 避免前半程一直钉在 97%，98、99 才会平滑显示出来。
-  let milestoneQueue: Promise<void> = Promise.resolve();
-  for (const task of materialTasks) {
-    task.then(() => {
-      compiledGroups += 1;
-      const step = compiledGroups;
-      milestoneQueue = milestoneQueue.then(async () => {
-        callbacks.loading?.(97 + (step / materialTasks.length) * 2, '正在预热光影');
-        await nextPaint();
-      });
-    }, error => { materialError ??= error; });
-  }
+  // 逐批（每批 2 组）串行预热：早先把 11 组材质的 compileAsync 一次性全部丢给显卡，GPU 进程
+  // 连续满负荷 6 秒以上，核显 / 混合显卡的驱动很容易触发 TDR 复位——表现就是加载到「预热光影」
+  // 时页面卡死、随后 WebGL 上下文丢失变白屏。现在每批之间让出一帧并平滑推进 97→99 的进度。
   const prepareMaterials = (async () => {
-    await Promise.all(materialTasks.map(task => task.catch(() => undefined)));
-    await milestoneQueue;
+    for (let start = 0; start < precompileTargets.length; start += 2) {
+      const chunk = precompileTargets.slice(start, start + 2);
+      await Promise.all(chunk.map(group => precompileGroup(group).catch(error => { materialError ??= error; })));
+      compiledGroups += chunk.length;
+      callbacks.loading?.(97 + (compiledGroups / precompileTargets.length) * 2, '正在预热光影');
+      await nextPaint();
+    }
     if (materialError) throw materialError;
   })().catch(error => {
     console.warn('Interactive scene effects could not be precompiled:', error);
@@ -791,7 +883,7 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
    * 环绕/总览/飞行视角全量启用；漫游时只剔除 200 世界单位以外的远处小装饰，
    * 近景与玩法对象的显隐完全不受干预。
    */
-  const tinyOverviewCandidates: { mesh: THREE.Mesh; radius: number; center: THREE.Vector3 }[] = [];
+  const tinyOverviewCandidates: { mesh: THREE.Mesh; radius: number; center: THREE.Vector3; dynamic?: boolean }[] = [];
   const tinyHidden = new Set<THREE.Mesh>();
   let tinyCullReady = false;
   let tinyCullStamp = 0;
@@ -821,21 +913,28 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     const consider = (root: THREE.Object3D) => {
       const visit = (object: THREE.Object3D, inShuttle: boolean, inStructure: boolean) => {
         if (DYNAMIC_ACTOR.test(object.name)) return;
-        // 摆渡车整车（含车厢座椅、司机、乘客）是移动中的玩法对象：候选列表只在启动时扫一次、
-        // 记下当时的静态位置，车一开走这些坐标就过期了，座椅和司机会被当成「远处亚像素小装饰」
-        // 整组隐藏（车厢里空无一人）。整棵 campus-shuttle 子树不进候选。
-        if (/campus-shuttle/i.test(object.name)) return;
+        // 摆渡车整车（含车厢座椅、司机、乘客）是移动中的玩法对象：座椅和司机绝不能按「启动时坐标」
+        // 当亚像素小装饰整组隐藏（否则车一开走坐标过期，车厢里空无一人）。整棵 campus-shuttle 子树
+        // 不进静态候选；只有四个车轮里随车滚动的轮辐 / 螺母作为「动态候选」逐次现算坐标剔除。
         const shuttle = inShuttle || /campus-shuttle/i.test(object.name);
         const structure = inStructure || STRUCTURAL_GROUP.test(object.name);
         const mesh = object as THREE.Mesh;
         if (mesh.isMesh && mesh.geometry) {
-          // 车轮核心件始终绘制，但只有轮胎保留投影：胎壁 / 轮辋 / 轮毂等细零件的
-          // 投影在远景本就不可见，逐个进阴影 pass 只会白白吃掉帧率。
-          if (SHUTTLE_WHEEL_CORE.test(mesh.name) && !/tyre$/i.test(mesh.name)) mesh.castShadow = false;
-          // 实例化网格（建筑主体、树木等）的实际尺寸和位置在实例矩阵里，
-          // 单位盒几何体的包围球不能代表整体，误判为亚像素小装饰会让整栋楼在远景消失。
-          // 校车车轮核心部件同样不参与逐零件剔除，见 SHUTTLE_WHEEL_CORE。
-          if (!structure && !SHUTTLE_WHEEL_CORE.test(mesh.name) && !(mesh as THREE.InstancedMesh).isInstancedMesh) {
+          // 车轮细件（轮辐 / 螺母 / 胎壁 / 轮辋 / 轮毂 / 中心标）的投影在肉眼几乎不可见，
+          // 只有轮胎保留投影，避免每个阴影 pass 白画上百个细零件。
+          const wheelPart = /^shuttle-wheel-/i.test(mesh.name);
+          if (wheelPart && !/tyre$/i.test(mesh.name)) mesh.castShadow = false;
+          if (/^shuttle-wheel-(?:spoke|nut)$/i.test(mesh.name)) {
+            // 轮辐 / 螺母：随车移动的亚像素候选，位置每次剔除时重新取世界坐标。
+            const geometry = mesh.geometry as THREE.BufferGeometry;
+            if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+            const base = geometry.boundingSphere?.radius ?? 0;
+            const scale = Math.max(mesh.scale.x, mesh.scale.y, mesh.scale.z);
+            if (base > 0) tinyOverviewCandidates.push({ mesh, radius: base * scale, center: new THREE.Vector3(), dynamic: true });
+          } else if (!shuttle && !structure && !SHUTTLE_WHEEL_CORE.test(mesh.name) && !(mesh as THREE.InstancedMesh).isInstancedMesh) {
+            // 实例化网格（建筑主体、树木等）的实际尺寸和位置在实例矩阵里，
+            // 单位盒几何体的包围球不能代表整体，误判为亚像素小装饰会让整栋楼在远景消失。
+            // 校车车轮核心部件同样不参与逐零件剔除，见 SHUTTLE_WHEEL_CORE。
             const geometry = mesh.geometry as THREE.BufferGeometry;
             if (!geometry.boundingSphere) geometry.computeBoundingSphere();
             const base = geometry.boundingSphere?.radius ?? 0;
@@ -881,6 +980,7 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     const focal = Math.max(1, pageBounds.height) / (2 * Math.tan(camera.fov * Math.PI / 360));
     const view = camera.position;
     for (const entry of tinyOverviewCandidates) {
+      if (entry.dynamic) entry.mesh.getWorldPosition(entry.center);
       const distance = view.distanceTo(entry.center);
       // 漫游近景一律恢复：绝不干预玩法对象附近的小物件显隐。
       if (walking && distance <= 200) {
@@ -1063,11 +1163,15 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     // （shadowStale，见 applyLighting / setEnvironment）的重绘按时间节流到最多约 8 次/秒，
     // 拖时间条、整点跳时期间不会每帧重画整张阴影贴图；同一时刻灯光与阴影总是一起更新。
     frameStamp++;
-    const shadowTick = frameStamp % quality.shadowIntervalFrames === 0;
+    // 航拍全景视图阴影间隔再放宽一倍：全景里头阴影只有几个像素，没必要 4 帧就重画一次整张阴影贴图。
+    const shadowEvery = Math.max(1, Math.round(quality.shadowIntervalFrames * (overhead > .5 ? 2 : 1)));
+    const shadowTick = frameStamp % shadowEvery === 0;
     if ((shadowStale && now - lastShadowRefreshAt >= SHADOW_REFRESH_MIN_MS) || shadowTick) {
-      renderer.shadowMap.needsUpdate = true;
       lastShadowRefreshAt = now;
       shadowStale = false;
+      // 灯光与阴影同刻提交：太阳方向 / 环境色与阴影贴图永远在同一次渲染里一起更新。
+      commitLighting();
+      renderer.shadowMap.needsUpdate = true;
       lastShadowHour = displayHour;
     }
     renderer.setScissorTest(false);
@@ -1102,8 +1206,9 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     /** 当前画质档位与实时渲染参数（排查卡顿：__walkDebug.quality 一眼看出实际像素比 / 阴影边长）。 */
     get quality() {
       return {
-        tier: quality.tier, pixelRatio: renderer.getPixelRatio(), qualityScale, frameAvgMs: +frameAvgMs.toFixed(1),
-        shadowMapSize: sunlight.shadow.mapSize.x, shadowHiRes, shadowHiResAllowed,
+        tier: quality.tier, gpu: gpuKind, gpuName: rendererName,
+        pixelRatio: renderer.getPixelRatio(), qualityScale, frameAvgMs: +frameAvgMs.toFixed(1),
+        shadowMapSize: sunlight.shadow.mapSize.x, shadowScale, shadowHiRes, shadowHiResAllowed,
         canvas: [renderer.domElement.width, renderer.domElement.height],
       };
     },
@@ -1120,7 +1225,7 @@ export async function createWorld(host: HTMLElement, callbacks: WorldCallbacks, 
     get quality(){return {tier:quality.tier,pixelRatio:renderer.getPixelRatio(),qualityScale,shadowMapSize:sunlight.shadow.mapSize.x};},
     pose, setPose, overview, setEnvironment, setSunHour, setFreeMode,
     /** 季节切换时轻微改变天空 / 地面 / 雾与日照强度，不改动昼夜曲线。 */
-    setSeasonTone(tone?:SeasonTone){ seasonTone=tone; litStep=Number.NaN; setEnvironment(environment); },
+    setSeasonTone(tone?:SeasonTone){ seasonTone=tone; litStep=Number.NaN; appliedStep=Number.NaN; setEnvironment(environment); },
     walkTo,
     setPlayerCharacter(character:PlayerCharacterId){return life.setPlayerCharacter(character);},
     enterGym, leaveGym,

@@ -274,6 +274,13 @@ function goOverview() {
   updateDirectory();
 }
 
+/** setEnvironment 的 DOM 写入去重：拖时间条时每小时会触发几十次 input，每次重写 innerHTML（SVG 字符串解析）
+ *  与 style/属性会强制整页样式重算，是拖动时间条卡顿的 JS 侧来源。同一个显示值只写一次。 */
+const envDom = {
+  season: '', period: '', tone: '', weather: '', hour: '',
+  shotIcon: '', modeBtn: '' as '' | 'day' | 'sunset' | 'night', clock: '', periodText: '', weatherBtn: '' as '' | 'rain' | 'snow' | 'clear', shotSnow: '', status: '', skyTop: '', skyBottom: '',
+};
+
 function setEnvironment(next: EnvironmentState) {
   const snap = timeEngine.snapshot();
   // 原有滑杆 / 昼夜 / 天气按钮是「手动拨时间」：只改当天时刻或天气覆盖，
@@ -285,42 +292,64 @@ function setEnvironment(next: EnvironmentState) {
   environment = { ...next, hour: Math.max(0, Math.min(24, Number.isFinite(next.hour) ? next.hour : 12)), seasonTone: snap.calendar.season.tone };
   const period = timeOfDay(environment.hour);
   const weather = environment.weather;
-  const seasonChanged = experience.dataset.season !== snap.calendar.season.key;
-  experience.dataset.season = snap.calendar.season.key;
-  experience.dataset.time = period;
-  experience.dataset.tone = environment.hour < 7 || environment.hour >= 19 ? 'dark' : 'light';
-  experience.dataset.weather = environment.weather;
-  experience.dataset.hour = String(environment.hour);
+  const seasonKey = snap.calendar.season.key;
+  const seasonChanged = experience.dataset.season !== seasonKey;
+  if (envDom.season !== seasonKey) { envDom.season = seasonKey; experience.dataset.season = seasonKey; }
+  if (envDom.period !== period) { envDom.period = period; experience.dataset.time = period; envDom.modeBtn = ''; }
+  const tone = environment.hour < 7 || environment.hour >= 19 ? 'dark' : 'light';
+  if (envDom.tone !== tone) { envDom.tone = tone; experience.dataset.tone = tone; }
+  if (envDom.weather !== weather) { envDom.weather = weather; experience.dataset.weather = weather; envDom.weatherBtn = ''; }
+  const hourText = String(environment.hour);
+  if (envDom.hour !== hourText) { envDom.hour = hourText; experience.dataset.hour = hourText; }
+  // 天空渐变色写入前比对：和上一帧相同（同一分钟内时间滴答 / 拖条微调）就不碰 CSS 变量，免整页重算样式。
   const palette = environmentPalette(environment);
-  experience.style.setProperty('--sky-top', palette.skyTop);
-  experience.style.setProperty('--sky-bottom', palette.skyBottom);
+  if (envDom.skyTop !== palette.skyTop) { envDom.skyTop = palette.skyTop; experience.style.setProperty('--sky-top', palette.skyTop); }
+  if (envDom.skyBottom !== palette.skyBottom) { envDom.skyBottom = palette.skyBottom; experience.style.setProperty('--sky-bottom', palette.skyBottom); }
   world?.setEnvironment({ hour: environment.hour, weather: environment.weather });
   if (seasonChanged) world?.setSeasonTone?.(snap.calendar.season.tone);
-  for (const time of ['day', 'sunset', 'night']) {
-    const button = $(`#${time}-toggle`);
-    button.classList.toggle('active', period === time);
-    button.setAttribute('aria-pressed', String(period === time));
+  if (envDom.modeBtn !== period) {
+    envDom.modeBtn = period;
+    for (const time of ['day', 'sunset', 'night']) {
+      const button = $(`#${time}-toggle`);
+      button.classList.toggle('active', period === time);
+      button.setAttribute('aria-pressed', String(period === time));
+    }
   }
   const clock = formatCampusTime(environment.hour);
-  const shotTime = $<HTMLButtonElement>('[data-action="shot-time"]');
-  shotTime.innerHTML = icon(period === 'day' ? 'sun' : period === 'sunset' ? 'sunset' : 'moon');
-  shotTime.title = `${clock} · 切换到${({day:'夕阳',sunset:'夜晚',night:'白天'})[period]}`;
-  const slider = $<HTMLInputElement>('#campus-time');
-  slider.value = String(environment.hour);
-  slider.setAttribute('aria-valuetext', clock);
-  slider.style.setProperty('--time-progress', `${environment.hour / 24 * 100}%`);
-  $('#time-value').textContent = clock;
-  $('#time-period').textContent = { day: '日光校园', sunset: '夕阳时分', night: '灯火入夜' }[period];
-  for (const mode of ['rain', 'snow']) {
-    const button = $(`#${mode}-toggle`);
-    button.classList.toggle('active', weather === mode);
-    button.setAttribute('aria-pressed', String(weather === mode));
+  if (envDom.clock !== clock) {
+    envDom.clock = clock;
+    const shotTime = $<HTMLButtonElement>('[data-action="shot-time"]');
+    if (envDom.shotIcon !== period) {
+      envDom.shotIcon = period;
+      shotTime.innerHTML = icon(period === 'day' ? 'sun' : period === 'sunset' ? 'sunset' : 'moon');
+    }
+    shotTime.title = `${clock} · 切换到${({day:'夕阳',sunset:'夜晚',night:'白天'})[period]}`;
+    const slider = $<HTMLInputElement>('#campus-time');
+    const value = String(environment.hour);
+    if (slider.value !== value) slider.value = value;
+    slider.setAttribute('aria-valuetext', clock);
+    slider.style.setProperty('--time-progress', `${environment.hour / 24 * 100}%`);
+    $('#time-value').textContent = clock;
   }
-  $('[data-action="shot-snow"]').setAttribute('aria-pressed', String(weather === 'snow'));
+  const periodText = { day: '日光校园', sunset: '夕阳时分', night: '灯火入夜' }[period];
+  if (envDom.periodText !== periodText) { envDom.periodText = periodText; $('#time-period').textContent = periodText; }
+  if (envDom.weatherBtn !== weather) {
+    envDom.weatherBtn = weather;
+    for (const mode of ['rain', 'snow']) {
+      const button = $(`#${mode}-toggle`);
+      button.classList.toggle('active', weather === mode);
+      button.setAttribute('aria-pressed', String(weather === mode));
+    }
+    $('[data-action="shot-snow"]').setAttribute('aria-pressed', String(weather === 'snow'));
+  }
   const symbol = weather === 'clear' ? { day: 'sun', sunset: 'sunset', night: 'moon' }[period] : weather;
   const status = weather === 'clear' ? { day: '日光正好', sunset: '落日余晖', night: '灯火入夜' }[period]
     : { rain: '雨落校园', snow: '雪落校园' }[weather];
-  $('#environment-status').innerHTML = icon(symbol) + status;
+  const statusKey = symbol + status;
+  if (envDom.status !== statusKey) {
+    envDom.status = statusKey;
+    $('#environment-status').innerHTML = icon(symbol) + status;
+  }
   if (!applyingTime) timeUI?.render();
 }
 

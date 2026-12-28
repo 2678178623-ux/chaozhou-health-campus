@@ -46,23 +46,24 @@ export interface QualityProfile {
 type TierNumbers = Omit<QualityProfile, 'tier'>;
 
 const PROFILES: Record<QualityTier, TierNumbers> = {
-  // 低端手机 / 老平板：无 MSAA、无对数深度、DPR 1、1024 阴影、4 帧刷一次影子
+  // 低端手机 / 老平板：无 MSAA、无对数深度、DPR 1、1024 阴影、6 帧刷一次影子
   low: {
-    antialias: false, logarithmicDepthBuffer: false, maxPixelRatio: 1, maxPixels: 1_200_000, minPixelRatio: .6,
-    shadowMapSize: 1024, shadowType: 'pcf', shadowIntervalFrames: 4, sunShadowDelta: .08,
-    minQualityScale: .55, slowFrameMs: 34, fastFrameMs: 22, spikeMs: 90, allowHiResShadow: false,
+    antialias: false, logarithmicDepthBuffer: false, maxPixelRatio: 1, maxPixels: 900_000, minPixelRatio: .5,
+    shadowMapSize: 1024, shadowType: 'pcf', shadowIntervalFrames: 6, sunShadowDelta: .1,
+    minQualityScale: .45, slowFrameMs: 30, fastFrameMs: 20, spikeMs: 80, allowHiResShadow: false,
   },
-  // 主流手机 / 没有独显的办公本：DPR 1.25、220 万像素、2048 阴影
+  // 主流手机 / 没有独显的办公本：DPR 1.2、160 万像素、1024 阴影（2048 阴影贴图全场景重绘一次
+  // 就要画 1500+ 个投影网格，弱显卡/核显很容易顶到 100ms 以上，这里直接砍回 1024）
   medium: {
-    antialias: true, logarithmicDepthBuffer: true, maxPixelRatio: 1.25, maxPixels: 2_200_000, minPixelRatio: .65,
-    shadowMapSize: 2048, shadowType: 'pcfSoft', shadowIntervalFrames: 3, sunShadowDelta: .05,
-    minQualityScale: .6, slowFrameMs: 36, fastFrameMs: 22, spikeMs: 120, allowHiResShadow: false,
+    antialias: true, logarithmicDepthBuffer: true, maxPixelRatio: 1.2, maxPixels: 1_600_000, minPixelRatio: .55,
+    shadowMapSize: 1024, shadowType: 'pcf', shadowIntervalFrames: 5, sunShadowDelta: .06,
+    minQualityScale: .5, slowFrameMs: 32, fastFrameMs: 20, spikeMs: 100, allowHiResShadow: false,
   },
-  // 独显台式 / 游戏本：DPR 1.5 但总像素封顶 360 万（2560×1600 屏不再跑满 410 万 + 4×MSAA）
+  // 独显台式 / 游戏本：DPR 1.5 但总像素封顶 260 万；阴影 2048 每 4 帧刷一次、不再升 4096
   high: {
-    antialias: true, logarithmicDepthBuffer: true, maxPixelRatio: 1.5, maxPixels: 3_600_000, minPixelRatio: .7,
-    shadowMapSize: 2048, shadowType: 'pcfSoft', shadowIntervalFrames: 2, sunShadowDelta: .05,
-    minQualityScale: .7, slowFrameMs: 42, fastFrameMs: 24, spikeMs: 150, allowHiResShadow: true,
+    antialias: true, logarithmicDepthBuffer: true, maxPixelRatio: 1.5, maxPixels: 2_600_000, minPixelRatio: .55,
+    shadowMapSize: 2048, shadowType: 'pcfSoft', shadowIntervalFrames: 4, sunShadowDelta: .05,
+    minQualityScale: .5, slowFrameMs: 38, fastFrameMs: 22, spikeMs: 130, allowHiResShadow: false,
   },
 };
 
@@ -81,6 +82,49 @@ function readOverride(): QualityTier | null {
     // 隐私模式 / 非浏览器环境：忽略覆盖，走自动判定。
   }
   return null;
+}
+
+export type GpuKind = 'discrete' | 'integrated' | 'software' | 'unknown';
+
+/** 读一次实际的 WebGL 显卡型号（读完立刻释放临时上下文，不占用 WebGL 上下文配额）。 */
+export function detectRendererName(): string {
+  try {
+    if (typeof document === 'undefined') return '';
+    const canvas = document.createElement('canvas');
+    const gl = (canvas.getContext('webgl2') || canvas.getContext('webgl')) as WebGLRenderingContext | WebGL2RenderingContext | null;
+    if (!gl) return '';
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    const name = String((info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) ?? '');
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return name;
+  } catch {
+    return '';
+  }
+}
+
+/** 独显 / 核显 / 软件渲染判定：很多双显卡笔记本的浏览器默认跑在核显上，只按核数 + 内存会误判成高档。 */
+export function classifyGpu(rendererName: string): GpuKind {
+  const name = rendererName || '';
+  if (!name) return 'unknown';
+  if (/swiftshader|llvmpipe|softpipe|basic render|software/i.test(name)) return 'software';
+  if (/nvidia|geforce|rtx|gtx|quadro|radeon\s*(rx|pro)|firepro|\barc\s*a\d/i.test(name)) return 'discrete';
+  if (/intel|iris|uhd|hd graphics|radeon|vega|mali|adreno|powervr|apple/i.test(name)) return 'integrated';
+  return 'unknown';
+}
+
+/** 老旧 / 超低功耗核显：直接按低档跑（高通骁龙本也归到这里）。 */
+const WEAK_GPU = /uhd|hd graphics|610m|620m|660m|680m|radeon\(tm\)\s*graphics|vega\s*[38]|swiftshader|llvmpipe/i;
+
+const UNSTABLE_KEY = 'campus-gpu-unstable';
+/** 记下「这台机器丢过 WebGL 上下文」：接下来 14 天自动降一档，避免每次打开都反复卡死 / 白屏。 */
+export function markGpuUnstable(): void {
+  try { localStorage.setItem(UNSTABLE_KEY, String(Date.now())); } catch { /* 隐私模式忽略 */ }
+}
+export function gpuUnstableRecently(): boolean {
+  try {
+    const stamp = Number(localStorage.getItem(UNSTABLE_KEY) || 0);
+    return stamp > 0 && Date.now() - stamp < 14 * 86400000;
+  } catch { return false; }
 }
 
 /** 依据 UA、输入方式、屏幕短边、CPU 核数与内存给出档位。 */
@@ -103,6 +147,19 @@ export function detectQualityTier(): QualityTier {
   return cores <= 4 || memory <= 4 ? 'medium' : 'high';
 }
 
-export function resolveQualityProfile(tier: QualityTier = detectQualityTier()): QualityProfile {
-  return { tier, ...PROFILES[tier] };
+/**
+ * 解析最终画质档位。优先级：手动覆盖（?quality= / localStorage）> 显卡判定 > UA 判定；
+ * 丢过上下文（campus-gpu-unstable）再自动降一档，直到用户手动指定档位为止。
+ */
+export function resolveQualityProfile(tier: QualityTier | null = null, rendererName: string | null = null): QualityProfile {
+  if (tier) return { tier, ...PROFILES[tier] };
+  const override = readOverride();
+  if (override) return { tier: override, ...PROFILES[override] };
+  let resolved = detectQualityTier();
+  const gpu = rendererName ?? detectRendererName();
+  const kind = classifyGpu(gpu);
+  if (kind === 'software' || (kind === 'integrated' && WEAK_GPU.test(gpu))) resolved = 'low';
+  else if (kind === 'integrated' && resolved === 'high') resolved = 'medium';
+  if (gpuUnstableRecently()) resolved = resolved === 'high' ? 'medium' : 'low';
+  return { tier: resolved, ...PROFILES[resolved] };
 }
